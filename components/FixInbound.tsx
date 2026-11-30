@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Trial } from "@/lib/trials";
 import { CHECKED_BRANDS } from "@/lib/rules";
 import ExportButton from "./ExportButton";
+import type { Resolved } from "@/app/api/resolved/route";
 import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note, DealLink, StagePill } from "./ui";
 
 /**
@@ -19,8 +20,46 @@ export function inboundFieldIssue(t: Trial): { should: "Yes" | "No"; says: strin
 /** Trials in the page's date range whose inbound field disagrees with their lead deal. */
 export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Trial[]; h: ReturnType<typeof makeHelpers>; rangeLabel: string }) {
   const [shown, setShown] = useState(50);
-  const issues = trials.flatMap((t) => { const i = inboundFieldIssue(t); return i ? [{ t, i }] : []; })
+  const [viewResolved, setViewResolved] = useState(false);
+  // Deals someone marked resolved (stored in Supabase), keyed by deal id.
+  const [resolved, setResolved] = useState<Map<string, Resolved>>(new Map());
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/resolved?list=inbound-field")
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j.items as Resolved[]; })
+      .then((items) => { if (!cancelled) setResolved(new Map(items.map((x) => [x.dealId, x]))); })
+      .catch((e) => { if (!cancelled) setResolveError(e.message); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function resolve(dealId: string) {
+    const note = window.prompt("Resolve this trial so it stops showing here. Note (optional):", "");
+    if (note === null) return;
+    setBusy(dealId); setResolveError(null);
+    try {
+      const res = await fetch("/api/resolved", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealId, note }) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error);
+      setResolved((m) => new Map(m).set(dealId, j.item));
+    } catch (e) { setResolveError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  }
+  async function unresolve(dealId: string) {
+    setBusy(dealId); setResolveError(null);
+    try {
+      const res = await fetch("/api/resolved", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealId }) });
+      if (!res.ok) throw new Error((await res.json()).error);
+      setResolved((m) => { const n = new Map(m); n.delete(dealId); return n; });
+    } catch (e) { setResolveError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
+  }
+
+  const allIssues = trials.flatMap((t) => { const i = inboundFieldIssue(t); return i ? [{ t, i }] : []; })
     .sort((a, b) => b.t.createdAt.localeCompare(a.t.createdAt));
+  const issues = allIssues.filter(({ t }) => !resolved.has(t.id));
+  const resolvedIssues = allIssues.filter(({ t }) => resolved.has(t.id));
+  const rows = viewResolved ? resolvedIssues : issues;
   const checked = trials.filter((t) => CHECKED_BRANDS[t.brand]).length;
   const count = (says: string, should: string) => issues.filter(({ i }) => i.says === says && i.should === should).length;
   const kinds = [
@@ -38,6 +77,12 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
           ? `Fix now: ${issues.length.toLocaleString()} of ${checked.toLocaleString()} trials (${rangeLabel}) have the wrong “Is this an Inbound Account?”`
           : `“Is this an Inbound Account?” matches the lead deal on all ${checked.toLocaleString()} trials (${rangeLabel})`}
       </SectionTitle>
+      <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      {resolvedIssues.length > 0 && (
+        <button onClick={() => { setViewResolved(!viewResolved); setShown(50); }} style={chip(viewResolved ? "#0360E6" : "#475569", viewResolved ? "#E6EFFD" : "#F1F5F9")}>
+          {viewResolved ? "Back to open ×" : `Resolved (${resolvedIssues.length})`}
+        </button>
+      )}
       {issues.length > 0 && (
         <ExportButton name="inbound-fix-list" rows={() => issues.map(({ t, i }) => ({
           id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Sales rep": t.salesRep,
@@ -46,17 +91,19 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
           "Newest deal ID": t.origin?.dealId ?? "", "Newest deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
         }))} />
       )}
+      </span>
       </div>
+      {resolveError && <div style={{ color: "#B45309", font: "500 12px var(--font-sans)", margin: "6px 0" }}>{resolveError}</div>}
       <Note>
         &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s newest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
-        Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;.
+        Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;. If a row is right as it is, <b>Resolve</b> it and it won&apos;t show here again.
       </Note>
-      {kinds.length > 0 && (
+      {kinds.length > 0 && !viewResolved && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0 8px" }}>
           {kinds.map((k) => <span key={k.l} style={chip("#B91C1C", "#FEE2E2")}>{k.l}: <b>{k.n.toLocaleString()}</b></span>)}
         </div>
       )}
-      {issues.length > 0 && (
+      {rows.length > 0 && (
         <div style={{ overflowX: "auto" }}>
           <table className="w-full text-left" style={{ font: "500 12.5px var(--font-sans)" }}>
             <thead>
@@ -68,11 +115,14 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                 <th className="pb-2 px-2">Field says</th>
                 <th className="pb-2 px-2">Should be</th>
                 <th className="pb-2 px-2">Inbound lead deal</th>
-                <th className="pb-2 pl-2">Status</th>
+                <th className="pb-2 px-2">Status</th>
+                <th className="pb-2 pl-2">{viewResolved ? "Resolved" : ""}</th>
               </tr>
             </thead>
             <tbody>
-              {issues.slice(0, shown).map(({ t, i }) => (
+              {rows.slice(0, shown).map(({ t, i }) => {
+                const res = resolved.get(t.id);
+                return (
                 <tr key={t.id} style={{ borderTop: "1px solid #F1F1F4", verticalAlign: "top" }}>
                   <td className="py-2 pr-3"><DealLink href={h.dealUrl(t.id)} strong>{t.name}</DealLink></td>
                   <td className="py-2 px-2" style={{ whiteSpace: "nowrap" }}>{fmtDate(t.createdAt)}</td>
@@ -85,14 +135,26 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                       ? <><DealLink href={h.dealUrl(t.lead.dealId)}>{h.pipelineLabel.get(t.lead.pipelineId)}</DealLink> <span style={{ color: "#64748b" }}>· {t.lead.stage}</span></>
                       : <span style={{ color: "#64748b" }}>None</span>}
                   </td>
-                  <td className="py-2 pl-2" style={{ whiteSpace: "nowrap" }}><StagePill t={t} h={h} /></td>
+                  <td className="py-2 px-2" style={{ whiteSpace: "nowrap" }}><StagePill t={t} h={h} /></td>
+                  <td className="py-2 pl-2" style={{ whiteSpace: "nowrap" }}>
+                    {res ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span style={{ color: "#64748b" }}>{fmtDate(res.at)}{res.by ? ` · ${res.by.split("@")[0]}` : ""}</span>
+                        {res.note && <span style={{ color: "#334155", whiteSpace: "normal", maxWidth: 240 }}>{res.note}</span>}
+                        <button onClick={() => unresolve(t.id)} disabled={busy === t.id} style={{ ...chip("#475569", "#F1F5F9"), alignSelf: "flex-start" }}>{busy === t.id ? "…" : "Unresolve"}</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => resolve(t.id)} disabled={busy === t.id} style={chip("#047857", "#D1FAE5")}>{busy === t.id ? "…" : "Resolve"}</button>
+                    )}
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
-          {issues.length > shown && (
+          {rows.length > shown && (
             <button onClick={() => setShown(shown + 100)} style={{ ...chip("#0360E6", "#E6EFFD"), marginTop: 10 }}>
-              Show more ({(issues.length - shown).toLocaleString()} left)
+              Show more ({(rows.length - shown).toLocaleString()} left)
             </button>
           )}
         </div>
