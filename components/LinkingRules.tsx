@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import DateRangePicker from "./DateRangePicker";
 import type { Trial } from "@/lib/trials";
-import { BRAND_PIPELINES } from "@/lib/rules";
+import { CHECKED_BRANDS, ORIGIN_PIPELINES } from "@/lib/rules";
 import {
   useTrials, defaultRange, makeHelpers, BRAND_OPTIONS, brandShort, pct, fmtDate, fmtRelative, thRow, chip, Card,
   SectionTitle, Note, Kpi, KpiRow, Segmented, FilterBar, RefreshButton, PageHeader, LoadState, Page, Body, DealLink,
@@ -10,8 +10,8 @@ import {
 } from "./ui";
 
 type RuleKind = "inbound" | "outbound" | "none";
-const RULE_LABEL: Record<RuleKind, string> = { inbound: "Inbound lead deal", outbound: "Sales pipe deal", none: "No origin deal" };
-const ruleOf = (t: Trial): RuleKind => t.origin?.kind ?? "none";
+const RULE_LABEL: Record<RuleKind, string> = { inbound: "Has inbound lead deal", outbound: "Sales pipe deal only", none: "No deal in the 4 pipes" };
+const ruleOf = (t: Trial): RuleKind => (t.lead ? "inbound" : t.origin ? "outbound" : "none");
 
 /** Disagrees with "Is this an Inbound Account?" */
 function mismatch(t: Trial): boolean {
@@ -27,13 +27,10 @@ export default function LinkingRules() {
   const [brand, setBrand] = useState<BrandFilter>("all");
   const [cell, setCell] = useState<{ prop: string; rule: RuleKind } | null>(null);
 
-  const trials = (data?.trials ?? []).filter((t) => (brand === "all" ? t.brand in BRAND_PIPELINES : t.brand === brand));
+  const trials = (data?.trials ?? []).filter((t) => (brand === "all" ? t.brand in CHECKED_BRANDS : t.brand === brand));
   const agree = trials.filter((t) => t.inboundField !== "(not set)" && !mismatch(t)).length;
   const mismatches = trials.filter(mismatch);
-  const multi = trials.filter((t) => {
-    const p = BRAND_PIPELINES[t.brand];
-    return p && t.linked.filter((l) => l.pipelineId === p.inbound).length > 1;
-  }).length;
+  const multi = trials.filter((t) => t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES).length > 1).length;
 
   const matrix = (["Yes", "No", "(not set)"] as const).map((prop) => ({
     prop,
@@ -42,14 +39,14 @@ export default function LinkingRules() {
 
   const list = cell ? trials.filter((t) => t.inboundField === cell.prop && ruleOf(t) === cell.rule) : mismatches;
 
-  /** Why the rule landed where it did, from the trial's linked inbound-pipeline deals. */
+  /** What the rule found among the trial's deals in the four origin pipelines. */
   function reason(t: Trial): string {
-    const p = BRAND_PIPELINES[t.brand];
-    if (!p) return "Brand has no inbound pipeline";
-    const inb = t.linked.filter((l) => l.pipelineId === p.inbound);
-    if (t.origin?.kind === "inbound") return `Inbound lead deal created ${fmtRelative(t.origin.daysBeforeTrial)}${Math.abs(t.origin.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial (${t.origin.stage})`;
-    if (!inb.length) return `No ${h.pipelineLabel.get(p.inbound)} deal linked`;
-    return "Inbound lead deal linked";
+    const when = (d: { daysBeforeTrial: number | null }) => `${fmtRelative(d.daysBeforeTrial)}${Math.abs(d.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial`;
+    if (!t.origin) return "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
+    const origin = `Most recent: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
+    if (!t.lead) return `${origin}. No inbound lead deal.`;
+    if (t.lead.dealId === t.origin.dealId) return origin;
+    return `${origin}. Also has a ${h.pipelineLabel.get(t.lead.pipelineId)} deal created ${when(t.lead)}, so it's inbound.`;
   }
 
   return (
@@ -74,7 +71,7 @@ export default function LinkingRules() {
             <Kpi label="Trials (AL + RS)" value={trials.length.toLocaleString()} />
             <Kpi label="Rule agrees with field" value={pct(agree, trials.length)} sub={`${agree.toLocaleString()} trials`} accent="#047857" />
             <Kpi label="To review" value={mismatches.length.toLocaleString()} sub="Field and rule disagree" accent={mismatches.length ? "#B45309" : undefined} />
-            <Kpi label="Several inbound deals" value={multi.toLocaleString()} sub="Linked to 2+ lead deals; rule picks one" />
+            <Kpi label="Several candidate deals" value={multi.toLocaleString()} sub="2+ deals in the 4 pipes; the newest is the origin" />
           </KpiRow>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 24, alignItems: "start" }}>
@@ -82,12 +79,11 @@ export default function LinkingRules() {
               <SectionTitle>The rules</SectionTitle>
               <ol style={{ margin: "12px 0 0", paddingLeft: 20, font: "500 12.5px/1.7 var(--font-sans)", color: "#334155" }}>
                 <li>Trials are linked to other deals by HubSpot <b>deal-to-deal associations</b>.</li>
-                <li>Only deals in the trial&apos;s own brand count. <b>Inbound:</b> Inbound Leads (AL), RS Inbound (RS). <b>Outbound:</b> AL Sales Pipe, RS Sales Pipe. They count whenever they were created, before or after the trial.</li>
-                <li><b>Any linked inbound lead deal makes it an inbound account</b>, with no date limit and whatever its stage. Every tab uses this definition.</li>
-                <li>If there are several, the origin deal shown is picked this way: duplicates and junk (Qualified Null, Bad/Spam Lead, Fake Info) lose, then Closed - Won wins, then the one created closest to the trial.</li>
-                <li>No inbound lead deal → the sales pipe deal, picked the same way. Neither → no origin deal.</li>
+                <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
+                <li>The <b>origin deal</b> is the one of those with the <b>most recent create date</b>.</li>
+                <li>The trial is an <b>inbound account</b> when any of them is in Inbound Leads or RS Inbound. Its marketing channel comes from the most recent of those inbound deals.</li>
               </ol>
-              <Note>Measured on Sep–Nov 2026 trials marked inbound: the lead deal was created a median 2 days before the trial, 90% within 46 days and 95% within 123. The rules live in lib/rules.ts.</Note>
+              <Note>The rules live in lib/rules.ts.</Note>
             </Card>
 
             <Card>
@@ -144,8 +140,7 @@ export default function LinkingRules() {
                 </thead>
                 <tbody>
                   {list.slice(0, 300).map((t) => {
-                    const p = BRAND_PIPELINES[t.brand];
-                    const rel = t.linked.filter((l) => p && (l.pipelineId === p.inbound || l.pipelineId === p.outbound));
+                    const rel = t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES).sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
                     return (
                       <tr key={t.id} style={{ borderTop: "1px solid #F1F1F4", verticalAlign: "top" }}>
                         <td className="py-2 pr-3"><DealLink href={h.dealUrl(t.id)} strong>{t.name}</DealLink></td>

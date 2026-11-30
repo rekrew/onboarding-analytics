@@ -24,7 +24,7 @@ export default function TrialAttribution() {
 
   const trials = (data?.trials ?? []).filter((t) => brand === "all" || t.brand === brand);
   const attributed = trials.filter((t) => t.attribution);
-  const inboundNoLead = trials.filter((t) => t.inboundField === "Yes" && t.origin?.kind !== "inbound");
+  const inboundNoLead = trials.filter((t) => t.inboundField === "Yes" && !t.lead);
 
   const add = (r: Tally, t: Trial) => {
     r.n++;
@@ -93,7 +93,7 @@ export default function TrialAttribution() {
       {data && (
         <Body loading={loading}>
           <KpiRow>
-            <Kpi label="Attributed trials" value={attributed.length.toLocaleString()} sub="Trials whose origin is an inbound lead deal" />
+            <Kpi label="Attributed trials" value={attributed.length.toLocaleString()} sub="Trials with an inbound lead deal" />
             <Kpi label="Paid" value={total.paid.toLocaleString()} sub={`${pct(total.paid, total.n)} have a Date Paid`} accent="#047857" />
             <Kpi label="Paid channels" value={pct(attributed.filter((t) => ["Paid Search", "Bing Ads", "Paid Social", "Paid AI"].includes(t.attribution!.bucket)).length, attributed.length)} sub="Google, Bing, Meta and AI ads" />
             <Kpi label="Field says inbound, no lead deal" value={inboundNoLead.length.toLocaleString()} sub={`"Is this an Inbound Account?" = Yes, but no inbound deal linked; counted as not inbound`} accent={inboundNoLead.length ? "#B45309" : undefined} />
@@ -157,8 +157,8 @@ export default function TrialAttribution() {
           <Card>
             <SectionTitle>How trials are credited</SectionTitle>
             <ol style={{ margin: "12px 0 0", paddingLeft: 20, font: "500 12.5px/1.7 var(--font-sans)", color: "#334155" }}>
-              <li>The trial&apos;s <b>origin deal</b> is picked by the linking rules (see Linking Rules). Only inbound origins are attributed; outbound trials aren&apos;t marketing leads.</li>
-              <li>The origin deal&apos;s first and last touch are recovered from property history when HubSpot overwrote them with a form or meeting link, or with &ldquo;Auto-tagged PPC&rdquo;.</li>
+              <li>Each trial is credited through its <b>inbound lead deal</b> (Inbound Leads or RS Inbound; the most recently created if there are several). Trials with no inbound lead deal aren&apos;t marketing leads and aren&apos;t attributed.</li>
+              <li>The lead deal&apos;s first and last touch are recovered from property history when HubSpot overwrote them with a form or meeting link, or with &ldquo;Auto-tagged PPC&rdquo;.</li>
               <li><b>Answering Legal only:</b> Bing Ads if any field names Bing and there&apos;s no Google click id; then Paid AI if an AI assistant is the UTM source with a paid medium.</li>
               <li><b>Paid channels count on first OR last touch:</b> Google Ads (gclid or a paid-search signal), then Meta Ads (fbclid or a paid-social signal).</li>
               <li>Otherwise the <b>last touch</b>: Inbound Form / Meeting if nothing upstream was recorded, then Offline, Organic Search, Email, Direct, Referral, or HubSpot&apos;s own source.</li>

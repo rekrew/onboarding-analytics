@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { Trial } from "@/lib/trials";
-import { BRAND_PIPELINES } from "@/lib/rules";
+import { CHECKED_BRANDS } from "@/lib/rules";
 import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note, DealLink, StagePill } from "./ui";
 
 /**
@@ -11,7 +11,7 @@ import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note
  * pipeline.
  */
 export function inboundFieldIssue(t: Trial): { should: "Yes" | "No"; says: string } | null {
-  if (!BRAND_PIPELINES[t.brand]) return null;
+  if (!CHECKED_BRANDS[t.brand]) return null;
   return t.inboundField === t.inbound ? null : { should: t.inbound, says: t.inboundField };
 }
 
@@ -20,7 +20,7 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
   const [shown, setShown] = useState(50);
   const issues = trials.flatMap((t) => { const i = inboundFieldIssue(t); return i ? [{ t, i }] : []; })
     .sort((a, b) => b.t.createdAt.localeCompare(a.t.createdAt));
-  const checked = trials.filter((t) => BRAND_PIPELINES[t.brand]).length;
+  const checked = trials.filter((t) => CHECKED_BRANDS[t.brand]).length;
   const count = (says: string, should: string) => issues.filter(({ i }) => i.says === says && i.should === should).length;
   const kinds = [
     { l: "Field No, has an inbound deal", n: count("No", "Yes") },
@@ -70,8 +70,8 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                   <td className="py-2 px-2"><span style={chip("#B91C1C", "#FEE2E2")}>{i.says}</span></td>
                   <td className="py-2 px-2"><span style={chip("#047857", "#D1FAE5")}>{i.should}</span></td>
                   <td className="py-2 px-2" style={{ minWidth: 180 }}>
-                    {t.origin?.kind === "inbound"
-                      ? <><DealLink href={h.dealUrl(t.origin.dealId)}>{h.pipelineLabel.get(t.origin.pipelineId)}</DealLink> <span style={{ color: "#64748b" }}>· {t.origin.stage}</span></>
+                    {t.lead
+                      ? <><DealLink href={h.dealUrl(t.lead.dealId)}>{h.pipelineLabel.get(t.lead.pipelineId)}</DealLink> <span style={{ color: "#64748b" }}>· {t.lead.stage}</span></>
                       : <span style={{ color: "#64748b" }}>None</span>}
                   </td>
                   <td className="py-2 pl-2" style={{ whiteSpace: "nowrap" }}><StagePill t={t} h={h} /></td>

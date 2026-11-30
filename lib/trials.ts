@@ -1,5 +1,5 @@
 import { hs, sleep, getPortalInfo, type PortalInfo } from "./hubspot";
-import { pickOrigin, BRAND_PIPELINES, type Origin } from "./rules";
+import { pickOrigin, pickLead, type Origin } from "./rules";
 import { classifyLeadDeal, needsHistory, ATTRIBUTION_PROPERTIES, type Attribution } from "./attribution/classify";
 import { fetchDealHistories } from "./attribution/history";
 
@@ -57,7 +57,9 @@ export interface Trial {
   linked: LinkedDeal[];
   /** The deal the trial came from, per lib/rules.ts. */
   origin: Origin | null;
-  /** Marketing channel of an inbound origin deal, per its brand's dashboard rules. */
+  /** The most recently created associated inbound lead deal; having one makes the trial inbound. */
+  lead: Origin | null;
+  /** Marketing channel of the inbound lead deal, per its brand's dashboard rules. */
   attribution: Attribution | null;
 }
 
@@ -233,21 +235,22 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       trialEnds: p.trial_ends || null,
       datePaid: p.date_paid || null,
       linked,
-      origin: pickOrigin(p.al_rs ?? "", p.createdate, linked),
+      origin: pickOrigin(p.createdate, linked),
+      lead: pickLead(p.createdate, linked),
       attribution: null,
     };
   });
-  for (const t of trials) t.inbound = t.origin?.kind === "inbound" ? "Yes" : "No";
+  for (const t of trials) t.inbound = t.lead ? "Yes" : "No";
 
-  // Credit each inbound origin deal to a channel with its brand's rules.
-  const inboundOrigins = trials.filter((t) => t.origin?.kind === "inbound");
-  const originIds = [...new Set(inboundOrigins.map((t) => t.origin!.dealId))];
+  // Credit each inbound lead deal to a channel with its pipeline's brand rules.
+  const inboundOrigins = trials.filter((t) => t.lead);
+  const originIds = [...new Set(inboundOrigins.map((t) => t.lead!.dealId))];
   const originProps = await readDeals(originIds, ATTRIBUTION_PROPERTIES);
   const histories = await fetchDealHistories(originIds.filter((id) => needsHistory(originProps.get(id) ?? {})));
   for (const t of inboundOrigins) {
-    const props = originProps.get(t.origin!.dealId);
+    const props = originProps.get(t.lead!.dealId);
     if (!props) continue;
-    t.attribution = classifyLeadDeal(BRAND_PIPELINES[t.brand].code, props, histories.get(t.origin!.dealId));
+    t.attribution = classifyLeadDeal(t.lead!.code, props, histories.get(t.lead!.dealId));
   }
 
   const ob2 = pipelines.get(ONBOARDING2_PIPELINE);
