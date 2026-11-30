@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser, visibleTabs } from "@/lib/auth";
+import { guard } from "@/lib/api-guard";
 import { getTrials } from "@/lib/trials";
 
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
-  // Every tab reads this endpoint, so any visible tab is enough.
-  const user = await getCurrentUser();
-  if (!user || visibleTabs(user).length === 0) {
-    return NextResponse.json({ error: "Not allowed" }, { status: 403 });
-  }
+  const denied = await guard();
+  if (denied) return denied;
 
   const { searchParams } = request.nextUrl;
   const startDate = searchParams.get("startDate");

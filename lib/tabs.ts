@@ -8,5 +8,7 @@ export const TABS: Tab[] = [
   { id: "trial-attribution", label: "Trial Attribution" },
   { id: "salesmen",          label: "Salesmen Performance" },
   { id: "sales-timeline",    label: "Sales Timeline" },
+  { id: "closed-vs-opened",  label: "Closed vs Opened" },
+  { id: "sales-activity",    label: "Sales Activity" },
   { id: "linking-rules",     label: "Linking Rules" },
 ];

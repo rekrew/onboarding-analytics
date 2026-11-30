@@ -5,6 +5,8 @@ import TrialAttribution from "@/components/TrialAttribution";
 import SalesmenPerformance from "@/components/SalesmenPerformance";
 import SalesTimeline from "@/components/SalesTimeline";
 import LinkingRules from "@/components/LinkingRules";
+import ClosedVsOpened from "@/components/ClosedVsOpened";
+import SalesActivity from "@/components/SalesActivity";
 import UserMenu from "@/components/UserMenu";
 import type { Tab } from "@/lib/tabs";
 import { TabIconContext } from "@/components/TabIcon";
@@ -101,6 +103,8 @@ export default function Dashboard({ tabs, email }: Props) {
             {tab === "trial-attribution" && <TrialAttribution />}
             {tab === "salesmen"          && <SalesmenPerformance />}
             {tab === "sales-timeline"    && <SalesTimeline />}
+            {tab === "closed-vs-opened"  && <ClosedVsOpened />}
+            {tab === "sales-activity"    && <SalesActivity />}
             {tab === "linking-rules"     && <LinkingRules />}
           </div>
         </TabIconContext.Provider>

@@ -16,6 +16,11 @@ private-app token.
   Monthly Reporting rules (`lib/attribution/` — the classifiers are verbatim copies; keep them in sync).
 - **Salesmen Performance**: trials, paid and days-to-pay by Sales Rep.
 - **Sales Timeline**: paid accounts (by Date Paid), lead → trial → paid times, paid per rep per month.
+- **Closed vs Opened**: inbound lead deals that went Closed - Won, the Onboarding 2 account each became,
+  lead → closed → opened timing, and a monthly reconciliation of closed-won vs trials.
+- **Sales Activity**: open inbound leads that have gone idle, where they sit, handoff by rep, win chance by
+  lead age, which workflows send email, and a live feed of calls / meetings / notes / tasks (`lib/leads.ts`).
+  Emails are missing from the feed until the HubSpot private app gets the sales-email read scope.
 - **Linking Rules**: how a trial is tied to its origin deal (`lib/rules.ts`) vs the inbound field.
 
 Tab ids share `profiles.allowed_tabs` with the marketing dashboard; admins see every tab.

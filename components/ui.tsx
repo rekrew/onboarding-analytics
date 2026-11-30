@@ -27,6 +27,31 @@ export function useTrials(range: DateRange, dateBy: DateBy = "created") {
   return { data, loading, error, refresh: () => setReload((n) => n + 1) };
 }
 
+/** GET a JSON endpoint; `refresh` re-fetches with fresh=1 to skip the server cache. */
+export function useApi<T>(url: string | null) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!url) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetch(url + (reload ? `${url.includes("?") ? "&" : "?"}fresh=1` : ""))
+      .then((r) => r.json())
+      .then((d) => { if (d.error) throw new Error(d.error); if (!cancelled) setData(d); })
+      .catch((e) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [url, reload]);
+  return { data, loading, error, refresh: () => setReload((n) => n + 1) };
+}
+
+export function dealLinkFor(portal: { portalId: number | null; uiDomain: string } | undefined) {
+  return (id: string) => (portal?.portalId ? `https://${portal.uiDomain}/contacts/${portal.portalId}/record/0-3/${id}` : undefined);
+}
+
 export function defaultRange(): DateRange {
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 2);
   return { startDate: d.toISOString().split("T")[0], endDate: new Date().toISOString().split("T")[0], label: "Last 3 Months" };

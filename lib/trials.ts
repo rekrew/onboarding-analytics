@@ -10,8 +10,8 @@ import { fetchDealHistories } from "./attribution/history";
  * associated with in other pipelines.
  *
  * Linked deals come from deal-to-deal associations. Every Onboarding 2 deal has
- * some (a DID, an Account Deactivation deal, App Pipeâ€¦), so those are kept but
- * the headline question â€” "did this trial come through a sales/lead deal?" â€”
+ * some (a DID, an Account Deactivation deal, App Pipe…), so those are kept but
+ * the headline question — "did this trial come through a sales/lead deal?" —
  * only counts the pipelines in SALES_PIPELINES.
  */
 
@@ -78,18 +78,21 @@ export type DateBy = "created" | "paid";
 
 const NONE = "(not set)";
 
-// â”€â”€ Pipelines â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Pipelines ────────────────────────────────────────────────────────────────
 
-interface PipelineMeta { label: string; stages: Map<string, string>; order: { id: string; label: string }[] }
+export interface StageMeta { id: string; label: string }
+export interface PipelineMeta { label: string; stages: Map<string, string>; order: StageMeta[] }
 let pipelinesCache: { at: number; map: Map<string, PipelineMeta> } | null = null;
 
-async function getPipelines() {
+export async function getPipelines() {
   if (pipelinesCache && Date.now() - pipelinesCache.at < 60 * 60_000) return pipelinesCache.map;
   const res = await hs<{ results: any[] }>("/crm/v3/pipelines/deals");
   const map = new Map<string, PipelineMeta>();
   for (const p of res.results) {
-    const order = [...p.stages]
+    const order: StageMeta[] = [...p.stages]
       .sort((a: any, b: any) => a.displayOrder - b.displayOrder)
+      // Stage metadata (isClosed / probability) is unreliable in this portal
+      // — e.g. "Ben Working" is marked closed-won — so callers classify by label.
       .map((s: any) => ({ id: s.id, label: s.label.trim() }));
     map.set(p.id, { label: p.label.trim(), stages: new Map(order.map((s) => [s.id, s.label])), order });
   }
@@ -103,7 +106,7 @@ function kindOf(pipelineId: string): LinkKind {
   return "ops";
 }
 
-// â”€â”€ Onboarding 2 deals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Onboarding 2 deals ───────────────────────────────────────────────────────
 
 /**
  * The search API stops at 10,000 results per query, so a range that holds more
@@ -144,7 +147,7 @@ async function searchTrials(startMs: number, endMs: number, dateBy: DateBy): Pro
   return all;
 }
 
-// â”€â”€ Associations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Associations ─────────────────────────────────────────────────────────────
 
 async function getAssociatedDealIds(dealIds: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
@@ -174,7 +177,7 @@ async function readDeals(ids: string[], properties = ["dealname", "pipeline", "d
   return out;
 }
 
-// â”€â”€ Public â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Public ───────────────────────────────────────────────────────────────────
 
 const cache = new Map<string, { at: number; data: Promise<TrialsResponse> }>();
 const CACHE_MS = 10 * 60_000;
