@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { Trial } from "@/lib/trials";
 import { CHECKED_BRANDS } from "@/lib/rules";
+import ExportButton from "./ExportButton";
 import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note, DealLink, StagePill } from "./ui";
 
 /**
@@ -31,11 +32,21 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
 
   return (
     <Card style={{ borderLeft: `4px solid ${issues.length ? "#DC2626" : "#10B981"}` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
       <SectionTitle>
         {issues.length
           ? `Fix now: ${issues.length.toLocaleString()} of ${checked.toLocaleString()} trials (${rangeLabel}) have the wrong “Is this an Inbound Account?”`
           : `“Is this an Inbound Account?” matches the lead deal on all ${checked.toLocaleString()} trials (${rangeLabel})`}
       </SectionTitle>
+      {issues.length > 0 && (
+        <ExportButton name="inbound-fix-list" rows={() => issues.map(({ t, i }) => ({
+          id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Sales rep": t.salesRep,
+          "Field says": i.says, "Should be": i.should, Status: h.stageOf(t),
+          "Newest deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : "None",
+          "Newest deal ID": t.origin?.dealId ?? "", "Newest deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
+        }))} />
+      )}
+      </div>
       <Note>
         &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s newest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
         Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;.

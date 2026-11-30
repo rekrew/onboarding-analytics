@@ -27,3 +27,7 @@ private-app token.
 Tab ids share `profiles.allowed_tabs` with the marketing dashboard; admins see every tab.
 
 Run: `npm run dev` (port 3000, matching the Supabase redirect allow-list used by `analytics`).
+
+## Export
+
+The Fix-now list and the Trials table have **Export CSV**. Each row adds the Onboarding 2 deal ID, the account form's email and phone numbers (Main business phone, Phone number, SMS capable phone, Phone(s) forwarding to service, Phone to collect credit card), and WhatConverts leads found for those phones or that email in the 400 days before the trial. WhatConverts needs `WHATCONVERTS_API_TOKEN` and `WHATCONVERTS_API_SECRET`; without them the export skips that part. At most 1,000 trials per export are searched (WhatConverts allows 10,000 requests a day).

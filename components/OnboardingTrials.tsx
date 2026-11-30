@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import DateRangePicker from "./DateRangePicker";
 import FixInboundAlert from "./FixInbound";
+import ExportButton from "./ExportButton";
 import type { Trial } from "@/lib/trials";
 import {
   useTrials, defaultRange, makeHelpers, GROUP_STYLE, STAGE_GROUP, BRAND_OPTIONS, INBOUND_OPTIONS, brandShort,
@@ -182,9 +183,18 @@ export default function OnboardingTrials() {
           <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
               <SectionTitle>Trials ({tableRows.length.toLocaleString()})</SectionTitle>
+              <span style={{ display: "inline-flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <ExportButton name="onboarding-trials" rows={() => tableRows.map((t) => ({
+                id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Inbound?": t.inbound,
+                "Inbound field": t.inboundField, Status: h.stageOf(t), "Sales rep": t.salesRep,
+                "Origin deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : "None",
+                "Origin deal ID": t.origin?.dealId ?? "", "Origin deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
+                Channel: t.attribution?.channel ?? "", "Date paid": t.datePaid?.slice(0, 10) ?? "",
+              }))} />
               <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(50); }} placeholder="Search by name"
                 className="border border-gray-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none"
                 style={{ font: "500 13px var(--font-sans)", width: 220 }} />
+              </span>
             </div>
             <div style={{ overflowX: "auto" }}>
               <table className="w-full text-left" style={{ font: "500 12.5px var(--font-sans)" }}>
