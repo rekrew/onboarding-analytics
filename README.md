@@ -1,0 +1,23 @@
+# Onboarding Dashboard
+
+Next.js app in the same style as `analytics` / `rs-analytics`. Same environment:
+Supabase Google sign-in (same project and `profiles` table) and the same HubSpot
+private-app token.
+
+## Env (`.env.local`)
+
+- `HUBSPOT_ACCESS_TOKEN`
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+
+## Tabs
+
+- **Onboarding Trials**: Onboarding 2 deals by AL/RS and "Is this an Inbound Account?", stage, linked deals.
+- **Trial Attribution**: each trial credited to the channel of its inbound lead deal, using the AL / RS
+  Monthly Reporting rules (`lib/attribution/` — the classifiers are verbatim copies; keep them in sync).
+- **Salesmen Performance**: trials, paid and days-to-pay by Sales Rep.
+- **Sales Timeline**: paid accounts (by Date Paid), lead → trial → paid times, paid per rep per month.
+- **Linking Rules**: how a trial is tied to its origin deal (`lib/rules.ts`) vs the inbound field.
+
+Tab ids share `profiles.allowed_tabs` with the marketing dashboard; admins see every tab.
+
+Run: `npm run dev` (port 3000, matching the Supabase redirect allow-list used by `analytics`).

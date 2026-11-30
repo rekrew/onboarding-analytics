@@ -1,0 +1,254 @@
+import { hs, sleep, getPortalInfo, type PortalInfo } from "./hubspot";
+import { pickOrigin, BRAND_PIPELINES, type Origin } from "./rules";
+import { classifyLeadDeal, needsHistory, ATTRIBUTION_PROPERTIES, type Attribution } from "./attribution/classify";
+import { fetchDealHistories } from "./attribution/history";
+
+/**
+ * Trials = deals in the Onboarding 2 pipeline, dated by when the deal was
+ * created. For each one we report where it came from (several source fields,
+ * picked in the UI), its current Onboarding 2 stage, and the deals it is
+ * associated with in other pipelines.
+ *
+ * Linked deals come from deal-to-deal associations. Every Onboarding 2 deal has
+ * some (a DID, an Account Deactivation deal, App Pipeâ€¦), so those are kept but
+ * the headline question â€” "did this trial come through a sales/lead deal?" â€”
+ * only counts the pipelines in SALES_PIPELINES.
+ */
+
+export const ONBOARDING2_PIPELINE = "137772405";
+
+/** Lead and sales pipelines: an association to one of these is a "sales deal". */
+export const SALES_PIPELINES: Record<string, string> = {
+  "147806236": "Inbound Leads",
+  "820236397": "RS Inbound",
+  default: "AL Sales Pipe",
+  "798579499": "RS Sales Pipe",
+  "915720866": "AI Receptionist Sales",
+  "864797100": "TelCom Sales Pipe",
+};
+const ONBOARDING_PIPELINES = new Set([ONBOARDING2_PIPELINE, "933309264" /* AIRI Onboarding */]);
+
+export type LinkKind = "sales" | "onboarding" | "ops";
+
+export interface LinkedDeal {
+  id: string;
+  name: string;
+  pipelineId: string;
+  stage: string;
+  kind: LinkKind;
+  createdAt: string | null;
+}
+
+export interface Trial {
+  id: string;
+  name: string;
+  createdAt: string;
+  stageId: string;
+  /** "ANSWERING LEGAL", "RING SAVVY", … straight from AL/RS. */
+  brand: string;
+  /** "Is this an Inbound Account?" collapsed to Yes / No / (not set). */
+  inbound: "Yes" | "No" | "(not set)";
+  salesRep: string;
+  trialStarts: string | null;
+  trialEnds: string | null;
+  datePaid: string | null;
+  linked: LinkedDeal[];
+  /** The deal the trial came from, per lib/rules.ts. */
+  origin: Origin | null;
+  /** Marketing channel of an inbound origin deal, per its brand's dashboard rules. */
+  attribution: Attribution | null;
+}
+
+export interface TrialsResponse {
+  portal: PortalInfo;
+  stages: { id: string; label: string }[];
+  pipelines: { id: string; label: string; kind: LinkKind }[];
+  trials: Trial[];
+  generatedAt: string;
+}
+
+const TRIAL_PROPS = [
+  "dealname", "createdate", "dealstage", "al_rs", "is_this_an_inbound_account_",
+  "sales_rep", "trial_starts", "trial_ends", "date_paid",
+];
+
+/** Which date the range applies to: when the trial was created, or when it paid. */
+export type DateBy = "created" | "paid";
+
+
+const NONE = "(not set)";
+
+// â”€â”€ Pipelines â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+interface PipelineMeta { label: string; stages: Map<string, string>; order: { id: string; label: string }[] }
+let pipelinesCache: { at: number; map: Map<string, PipelineMeta> } | null = null;
+
+async function getPipelines() {
+  if (pipelinesCache && Date.now() - pipelinesCache.at < 60 * 60_000) return pipelinesCache.map;
+  const res = await hs<{ results: any[] }>("/crm/v3/pipelines/deals");
+  const map = new Map<string, PipelineMeta>();
+  for (const p of res.results) {
+    const order = [...p.stages]
+      .sort((a: any, b: any) => a.displayOrder - b.displayOrder)
+      .map((s: any) => ({ id: s.id, label: s.label.trim() }));
+    map.set(p.id, { label: p.label.trim(), stages: new Map(order.map((s) => [s.id, s.label])), order });
+  }
+  pipelinesCache = { at: Date.now(), map };
+  return map;
+}
+
+function kindOf(pipelineId: string): LinkKind {
+  if (pipelineId in SALES_PIPELINES) return "sales";
+  if (ONBOARDING_PIPELINES.has(pipelineId)) return "onboarding";
+  return "ops";
+}
+
+// â”€â”€ Onboarding 2 deals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+/**
+ * The search API stops at 10,000 results per query, so a range that holds more
+ * than that is split in half until each half fits.
+ */
+async function searchTrials(startMs: number, endMs: number, dateBy: DateBy): Promise<any[]> {
+  const field = dateBy === "paid" ? "date_paid" : "createdate";
+  const body = (after?: string) => ({
+    filterGroups: [{
+      filters: [
+        { propertyName: "pipeline", operator: "EQ", value: ONBOARDING2_PIPELINE },
+        { propertyName: field, operator: "GTE", value: String(startMs) },
+        { propertyName: field, operator: "LTE", value: String(endMs) },
+      ],
+    }],
+    properties: TRIAL_PROPS,
+    sorts: [{ propertyName: "createdate", direction: "DESCENDING" }],
+    limit: 200,
+    ...(after ? { after } : {}),
+  });
+
+  const first = await hs<any>("/crm/v3/objects/deals/search", body());
+  if (first.total > 9_900 && endMs - startMs > 86_400_000) {
+    const mid = Math.floor((startMs + endMs) / 2);
+    const a = await searchTrials(startMs, mid, dateBy);
+    const b = await searchTrials(mid + 1, endMs, dateBy);
+    return [...b, ...a];
+  }
+
+  const all = [...first.results];
+  let after: string | undefined = first.paging?.next?.after;
+  while (after) {
+    await sleep(220);
+    const res = await hs<any>("/crm/v3/objects/deals/search", body(after));
+    all.push(...res.results);
+    after = res.paging?.next?.after;
+  }
+  return all;
+}
+
+// â”€â”€ Associations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+async function getAssociatedDealIds(dealIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  for (let i = 0; i < dealIds.length; i += 500) {
+    const chunk = dealIds.slice(i, i + 500);
+    const res = await hs<any>("/crm/v4/associations/deals/deals/batch/read", {
+      inputs: chunk.map((id) => ({ id })),
+    });
+    for (const r of res.results ?? []) {
+      out.set(String(r.from.id), (r.to ?? []).map((t: any) => String(t.toObjectId)));
+    }
+    await sleep(120);
+  }
+  return out;
+}
+
+async function readDeals(ids: string[], properties = ["dealname", "pipeline", "dealstage", "createdate"]) {
+  const out = new Map<string, Record<string, string | null>>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const res = await hs<any>("/crm/v3/objects/deals/batch/read", {
+      inputs: ids.slice(i, i + 100).map((id) => ({ id })),
+      properties,
+    });
+    for (const d of res.results ?? []) out.set(String(d.id), d.properties);
+    await sleep(120);
+  }
+  return out;
+}
+
+// â”€â”€ Public â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const cache = new Map<string, { at: number; data: Promise<TrialsResponse> }>();
+const CACHE_MS = 10 * 60_000;
+
+/** Cached per range for 10 minutes; `fresh` skips the cache. */
+export function getTrials(startMs: number, endMs: number, dateBy: DateBy = "created", fresh = false): Promise<TrialsResponse> {
+  const key = `${dateBy}:${startMs}-${endMs}`;
+  const hit = cache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  const data = loadTrials(startMs, endMs, dateBy);
+  cache.set(key, { at: Date.now(), data });
+  data.catch(() => cache.delete(key));
+  return data;
+}
+
+async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promise<TrialsResponse> {
+  const [pipelines, portal, deals] = await Promise.all([
+    getPipelines(), getPortalInfo(), searchTrials(startMs, endMs, dateBy),
+  ]);
+
+  const assoc = await getAssociatedDealIds(deals.map((d) => String(d.id)));
+  const linkedIds = [...new Set([...assoc.values()].flat())];
+  const linkedDeals = await readDeals(linkedIds);
+
+  const trials: Trial[] = deals.map((d) => {
+    const p = d.properties;
+    const linked: LinkedDeal[] = [];
+    for (const lid of assoc.get(String(d.id)) ?? []) {
+      const l = linkedDeals.get(lid);
+      if (!l || !l.pipeline) continue;
+      const pl = pipelines.get(l.pipeline);
+      linked.push({
+        id: lid,
+        name: l.dealname ?? "",
+        pipelineId: l.pipeline,
+        stage: pl?.stages.get(l.dealstage ?? "") ?? l.dealstage ?? "",
+        kind: kindOf(l.pipeline),
+        createdAt: l.createdate ?? null,
+      });
+    }
+    return {
+      id: String(d.id),
+      name: p.dealname ?? "(no name)",
+      createdAt: p.createdate,
+      stageId: p.dealstage ?? "",
+      brand: p.al_rs || NONE,
+      inbound: (p.is_this_an_inbound_account_ ? (p.is_this_an_inbound_account_ === "No" ? "No" : "Yes") : NONE) as Trial["inbound"],
+      salesRep: p.sales_rep || NONE,
+      trialStarts: p.trial_starts || null,
+      trialEnds: p.trial_ends || null,
+      datePaid: p.date_paid || null,
+      linked,
+      origin: pickOrigin(p.al_rs ?? "", p.createdate, linked),
+      attribution: null,
+    };
+  });
+
+  // Credit each inbound origin deal to a channel with its brand's rules.
+  const inboundOrigins = trials.filter((t) => t.origin?.kind === "inbound");
+  const originIds = [...new Set(inboundOrigins.map((t) => t.origin!.dealId))];
+  const originProps = await readDeals(originIds, ATTRIBUTION_PROPERTIES);
+  const histories = await fetchDealHistories(originIds.filter((id) => needsHistory(originProps.get(id) ?? {})));
+  for (const t of inboundOrigins) {
+    const props = originProps.get(t.origin!.dealId);
+    if (!props) continue;
+    t.attribution = classifyLeadDeal(BRAND_PIPELINES[t.brand].code, props, histories.get(t.origin!.dealId));
+  }
+
+  const ob2 = pipelines.get(ONBOARDING2_PIPELINE);
+  return {
+    portal,
+    stages: ob2?.order ?? [],
+    pipelines: [...pipelines.entries()].map(([id, p]) => ({ id, label: p.label, kind: kindOf(id) })),
+    trials,
+    generatedAt: new Date().toISOString(),
+  };
+}
