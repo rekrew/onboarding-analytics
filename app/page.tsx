@@ -9,5 +9,5 @@ export default async function Page() {
   const user = await getCurrentUser();
   if (!user) redirect("/login?error=" + encodeURIComponent("Signed in, but your account has no profile. Ask an admin to add you."));
 
-  return <Dashboard tabs={visibleTabs(user)} email={user.email} />;
+  return <Dashboard tabs={visibleTabs(user)} email={user.email} isAdmin={user.isAdmin} />;
 }

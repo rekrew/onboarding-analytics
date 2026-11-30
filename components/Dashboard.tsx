@@ -11,10 +11,10 @@ import UserMenu from "@/components/UserMenu";
 import type { Tab } from "@/lib/tabs";
 import { TabIconContext } from "@/components/TabIcon";
 
-type Props = { tabs: Tab[]; email: string };
+type Props = { tabs: Tab[]; email: string; isAdmin: boolean };
 
 // `tabs` is already filtered to what this user may see (see app/page.tsx).
-export default function Dashboard({ tabs, email }: Props) {
+export default function Dashboard({ tabs, email, isAdmin }: Props) {
   const [tab, setTab] = useState(() => tabs[0]?.id ?? "");
   const [navOpen, setNavOpen] = useState(false);
 
@@ -84,7 +84,7 @@ export default function Dashboard({ tabs, email }: Props) {
         </nav>
 
         <div style={{ marginTop: "auto", flexShrink: 0 }}>
-          <UserMenu email={email} />
+          <UserMenu email={email} isAdmin={isAdmin} />
         </div>
         <div style={{ padding: "14px 20px 18px", font: "500 10px/1.5 var(--font-sans)", color: "#7C86A4", letterSpacing: "0.02em", flexShrink: 0 }}>
           HubSpot · Onboarding 2
