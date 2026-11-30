@@ -10,7 +10,7 @@ import {
 } from "./ui";
 
 type RuleKind = "inbound" | "outbound" | "none";
-const RULE_LABEL: Record<RuleKind, string> = { inbound: "Has inbound lead deal", outbound: "Sales pipe deal only", none: "No deal in the 4 pipes" };
+const RULE_LABEL: Record<RuleKind, string> = { inbound: "Newest is an inbound deal", outbound: "Newest is a sales pipe deal", none: "No deal in the 4 pipes" };
 const ruleOf = (t: Trial): RuleKind => (t.lead ? "inbound" : t.origin ? "outbound" : "none");
 
 /** Disagrees with "Is this an Inbound Account?" */
@@ -44,9 +44,9 @@ export default function LinkingRules() {
     const when = (d: { daysBeforeTrial: number | null }) => `${fmtRelative(d.daysBeforeTrial)}${Math.abs(d.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial`;
     if (!t.origin) return "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
     const origin = `Most recent: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
-    if (!t.lead) return `${origin}. No inbound lead deal.`;
-    if (t.lead.dealId === t.origin.dealId) return origin;
-    return `${origin}. Also has a ${h.pipelineLabel.get(t.lead.pipelineId)} deal created ${when(t.lead)}, so it's inbound.`;
+    const older = t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES && ORIGIN_PIPELINES[l.pipelineId].kind === "inbound" && l.id !== t.origin!.dealId);
+    if (t.origin.kind === "outbound" && older.length) return `${origin}. Not inbound: its ${h.pipelineLabel.get(older[0].pipelineId)} deal is older.`;
+    return origin;
   }
 
   return (
@@ -81,7 +81,7 @@ export default function LinkingRules() {
                 <li>Trials are linked to other deals by HubSpot <b>deal-to-deal associations</b>.</li>
                 <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
                 <li>The <b>origin deal</b> is the one of those with the <b>most recent create date</b>.</li>
-                <li>The trial is an <b>inbound account</b> when any of them is in Inbound Leads or RS Inbound. Its marketing channel comes from the most recent of those inbound deals.</li>
+                <li>The trial is an <b>inbound account</b> when that newest deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
               </ol>
               <Note>The rules live in lib/rules.ts.</Note>
             </Card>

@@ -8,10 +8,10 @@
  *      trial's AL/RS (no pipeline is preferred over another):
  *        Inbound Leads, AL Sales Pipe, RS Inbound, RS Sales Pipe
  *   2. The origin deal is the one of those with the most recent create date.
- *   3. Inbound account: the trial has any associated deal in Inbound Leads or
- *      RS Inbound, whatever its date or stage (Trial.inbound). Its marketing
- *      channel comes from the most recently created of those inbound deals
- *      (Trial.lead).
+ *   3. Inbound account: the origin deal is in Inbound Leads or RS Inbound
+ *      (Trial.inbound). An older inbound deal doesn't count when a sales pipe
+ *      deal was created after it. The marketing channel comes from that
+ *      inbound origin deal (Trial.lead).
  */
 
 export type BrandCode = "AL" | "RS";
@@ -52,7 +52,3 @@ export function pickOrigin(trialCreatedAt: string, linked: Candidate[]): Origin 
   return newest(trialCreatedAt, linked.filter((c) => c.pipelineId in ORIGIN_PIPELINES));
 }
 
-/** The most recently created associated inbound lead deal (Inbound Leads or RS Inbound). */
-export function pickLead(trialCreatedAt: string, linked: Candidate[]): Origin | null {
-  return newest(trialCreatedAt, linked.filter((c) => INBOUND_PIPELINE_IDS.includes(c.pipelineId)));
-}

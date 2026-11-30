@@ -6,7 +6,7 @@ import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note
 
 /**
  * A trial whose "Is this an Inbound Account?" doesn't match whether it has a
- * corresponding inbound lead deal (Yes exactly when one is linked), or was
+ * newest deal in the four pipes (Yes exactly when it is an inbound lead deal), or was
  * left blank. Only AL and RS trials are checked; other brands have no inbound
  * pipeline.
  */
@@ -37,7 +37,7 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
           : `“Is this an Inbound Account?” matches the lead deal on all ${checked.toLocaleString()} trials (${rangeLabel})`}
       </SectionTitle>
       <Note>
-        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial has a corresponding inbound lead deal (Inbound Leads / RS Inbound) and <b>No</b> when it doesn&apos;t. Blank counts as wrong.
+        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s newest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
         Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;.
       </Note>
       {kinds.length > 0 && (

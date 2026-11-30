@@ -1,5 +1,5 @@
 import { hs, sleep, getPortalInfo, type PortalInfo } from "./hubspot";
-import { pickOrigin, pickLead, type Origin } from "./rules";
+import { pickOrigin, type Origin } from "./rules";
 import { classifyLeadDeal, needsHistory, ATTRIBUTION_PROPERTIES, type Attribution } from "./attribution/classify";
 import { fetchDealHistories } from "./attribution/history";
 
@@ -46,7 +46,7 @@ export interface Trial {
   stageId: string;
   /** "ANSWERING LEGAL", "RING SAVVY", … straight from AL/RS. */
   brand: string;
-  /** Inbound account: Yes when any inbound lead deal is linked (lib/rules.ts). Used across the dashboard. */
+  /** Inbound account: Yes when the origin deal (newest of the four pipes) is in an inbound pipe (lib/rules.ts). Used across the dashboard. */
   inbound: "Yes" | "No";
   /** The HubSpot field "Is this an Inbound Account?" collapsed to Yes / No / (not set); shown only for comparison. */
   inboundField: "Yes" | "No" | "(not set)";
@@ -57,7 +57,7 @@ export interface Trial {
   linked: LinkedDeal[];
   /** The deal the trial came from, per lib/rules.ts. */
   origin: Origin | null;
-  /** The most recently created associated inbound lead deal; having one makes the trial inbound. */
+  /** The origin deal when it is an inbound lead deal (Inbound Leads / RS Inbound); otherwise null. */
   lead: Origin | null;
   /** Marketing channel of the inbound lead deal, per its brand's dashboard rules. */
   attribution: Attribution | null;
@@ -236,11 +236,14 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       datePaid: p.date_paid || null,
       linked,
       origin: pickOrigin(p.createdate, linked),
-      lead: pickLead(p.createdate, linked),
+      lead: null,
       attribution: null,
     };
   });
-  for (const t of trials) t.inbound = t.lead ? "Yes" : "No";
+  for (const t of trials) {
+    t.lead = t.origin?.kind === "inbound" ? t.origin : null;
+    t.inbound = t.lead ? "Yes" : "No";
+  }
 
   // Credit each inbound lead deal to a channel with its pipeline's brand rules.
   const inboundOrigins = trials.filter((t) => t.lead);

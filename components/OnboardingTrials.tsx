@@ -82,7 +82,7 @@ export default function OnboardingTrials() {
     <Page>
       <PageHeader
         title="Onboarding Trials"
-        intro={<>Deals in the Onboarding 2 pipeline created in the selected range, split by AL/RS and inbound (an inbound lead deal is linked), with where each one is now and the deal it came from. The Fix-now list checks every trial in the range for an inbound field that doesn&apos;t match its lead deal.</>}
+        intro={<>Deals in the Onboarding 2 pipeline created in the selected range, split by AL/RS and inbound (its newest deal is an inbound lead deal), with where each one is now and the deal it came from. The Fix-now list checks every trial in the range for an inbound field that doesn&apos;t match its lead deal.</>}
       >
         <RefreshButton onClick={refresh} loading={loading} />
         <DateRangePicker value={range} onChange={(r) => { setRange(r); setShown(50); }} />
@@ -104,7 +104,7 @@ export default function OnboardingTrials() {
         <Body loading={loading}>
           <KpiRow>
             <Kpi label="Trials" value={k.total.toLocaleString()} sub={`${range.startDate} → ${range.endDate}`} />
-            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · an inbound lead deal is linked`} />
+            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · newest deal is an inbound lead deal`} />
             <Kpi label="In trial now" value={k.active.toLocaleString()} sub={`${pct(k.active, k.total)} · In Trial + Extended`} />
             <Kpi label="Paid" value={k.paid.toLocaleString()} sub={`${pct(k.paid, k.total)} currently in Paid`} />
             <Kpi label="Origin deal found" value={k.origin.toLocaleString()} sub={`${pct(k.origin, k.total)} · see Linking Rules`} />
