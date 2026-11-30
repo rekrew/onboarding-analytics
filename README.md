@@ -11,7 +11,7 @@ private-app token.
 
 ## Tabs
 
-- **Onboarding Trials**: Onboarding 2 deals by AL/RS and "Is this an Inbound Account?", stage, linked deals.
+- **Onboarding Trials**: a "Fix now" list at the top of new trials (last 3/7/14 days) whose "Is this an Inbound Account?" doesn't match the rule or is blank. Below that, Onboarding 2 deals by AL/RS and inbound (any linked inbound lead deal = inbound account), stage, linked deals.
 - **Trial Attribution**: each trial credited to the channel of its inbound lead deal, using the AL / RS
   Monthly Reporting rules (`lib/attribution/` — the classifiers are verbatim copies; keep them in sync).
 - **Salesmen Performance**: trials, paid and days-to-pay by Sales Rep.
@@ -21,7 +21,8 @@ private-app token.
 - **Sales Activity**: open inbound leads that have gone idle, where they sit, handoff by rep, win chance by
   lead age, which workflows send email, and a live feed of calls / meetings / notes / tasks (`lib/leads.ts`).
   Emails are missing from the feed until the HubSpot private app gets the sales-email read scope.
-- **Linking Rules**: how a trial is tied to its origin deal (`lib/rules.ts`) vs the inbound field.
+  Rep review: what each rep holds (Working stage, else Deal Owner, else last to touch it); only Scheduled Appt is allowed, Working-stage leads are flagged. Each deal's notes/calls expand inline, and "Summarize" asks Claude (ANTHROPIC_API_KEY) for a manager summary to copy or download; nothing is sent automatically.
+- **Linking Rules**: how a trial is tied to its origin deal (`lib/rules.ts`) vs the "Is this an Inbound Account?" field, shown only for comparison.
 
 Tab ids share `profiles.allowed_tabs` with the marketing dashboard; admins see every tab.
 

@@ -110,6 +110,9 @@ export function median(xs: number[]): number | null {
 
 export const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 export const fmtDays = (n: number | null) => (n == null ? "—" : `${Math.round(n)}d`);
+/** "3d before" / "2d after" / "same day" for a deal's timing relative to its trial. */
+export const fmtRelative = (daysBefore: number | null) =>
+  daysBefore == null ? "—" : Math.abs(daysBefore) < 0.5 ? "same day" : `${Math.round(Math.abs(daysBefore))}d ${daysBefore > 0 ? "before" : "after"}`;
 export const fmtDate = (s: string | null | undefined) =>
   s ? new Date(s.length === 10 ? s + "T12:00:00Z" : s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }) : "—";
 

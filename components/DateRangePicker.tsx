@@ -7,7 +7,7 @@ export interface DateRange {
   label: string;
 }
 
-const MIN_DATE = "2024-11-01";
+const MIN_DATE = "2018-01-01"; // first Onboarding 2 trial is Feb 2018
 
 function today() {
   return new Date().toISOString().split("T")[0];

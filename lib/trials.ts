@@ -46,8 +46,10 @@ export interface Trial {
   stageId: string;
   /** "ANSWERING LEGAL", "RING SAVVY", … straight from AL/RS. */
   brand: string;
-  /** "Is this an Inbound Account?" collapsed to Yes / No / (not set). */
-  inbound: "Yes" | "No" | "(not set)";
+  /** Inbound account: Yes when any inbound lead deal is linked (lib/rules.ts). Used across the dashboard. */
+  inbound: "Yes" | "No";
+  /** The HubSpot field "Is this an Inbound Account?" collapsed to Yes / No / (not set); shown only for comparison. */
+  inboundField: "Yes" | "No" | "(not set)";
   salesRep: string;
   trialStarts: string | null;
   trialEnds: string | null;
@@ -224,7 +226,8 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       createdAt: p.createdate,
       stageId: p.dealstage ?? "",
       brand: p.al_rs || NONE,
-      inbound: (p.is_this_an_inbound_account_ ? (p.is_this_an_inbound_account_ === "No" ? "No" : "Yes") : NONE) as Trial["inbound"],
+      inbound: "No",
+      inboundField: (p.is_this_an_inbound_account_ ? (p.is_this_an_inbound_account_ === "No" ? "No" : "Yes") : NONE) as Trial["inboundField"],
       salesRep: p.sales_rep || NONE,
       trialStarts: p.trial_starts || null,
       trialEnds: p.trial_ends || null,
@@ -234,6 +237,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       attribution: null,
     };
   });
+  for (const t of trials) t.inbound = t.origin?.kind === "inbound" ? "Yes" : "No";
 
   // Credit each inbound origin deal to a channel with its brand's rules.
   const inboundOrigins = trials.filter((t) => t.origin?.kind === "inbound");

@@ -13,7 +13,11 @@ export async function GET(request: NextRequest) {
   if (!range) return NextResponse.json({ error: "startDate and endDate (YYYY-MM-DD) are required" }, { status: 400 });
   try {
     const [leads, portal] = await Promise.all([
-      getLeads(range.startMs, range.endMs, sp.get("dateBy") === "won" ? "won" : "created", sp.get("trials") === "1", sp.get("fresh") === "1"),
+      getLeads(
+        range.startMs, range.endMs, sp.get("dateBy") === "won" ? "won" : "created",
+        { withTrials: sp.get("trials") === "1", withLastCall: sp.get("lastCall") === "1" },
+        sp.get("fresh") === "1",
+      ),
       getPortalInfo(),
     ]);
     return NextResponse.json({ leads, portal, generatedAt: new Date().toISOString() });

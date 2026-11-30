@@ -1,14 +1,14 @@
 "use client";
 import { useMemo, useState } from "react";
 import DateRangePicker from "./DateRangePicker";
-import type { Trial, LinkKind } from "@/lib/trials";
+import FixInboundAlert from "./FixInbound";
+import type { Trial } from "@/lib/trials";
 import {
   useTrials, defaultRange, makeHelpers, GROUP_STYLE, STAGE_GROUP, BRAND_OPTIONS, INBOUND_OPTIONS, brandShort,
-  pct, fmtDate, fmtDays, thRow, chip, Card, SectionTitle, Kpi, KpiRow, Segmented, FilterBar, RefreshButton,
+  pct, fmtDate, fmtRelative, thRow, chip, Card, SectionTitle, Kpi, KpiRow, Segmented, FilterBar, RefreshButton,
   PageHeader, LoadState, Page, Body, Bar, DealLink, StagePill, type BrandFilter, type InboundFilter,
 } from "./ui";
 
-const KIND_LABEL: Record<LinkKind, string> = { sales: "Sales / lead", onboarding: "Onboarding", ops: "Operations" };
 const SEGMENTS = [
   { brand: "ANSWERING LEGAL", inbound: "Yes", label: "AL · Inbound" },
   { brand: "ANSWERING LEGAL", inbound: "No", label: "AL · Not inbound" },
@@ -17,7 +17,7 @@ const SEGMENTS = [
 ];
 const segKey = (t: Trial) => {
   const s = SEGMENTS.find((x) => x.brand === t.brand && x.inbound === t.inbound);
-  return s ? s.label : "Other / not set";
+  return s ? s.label : "Other brand";
 };
 
 export default function OnboardingTrials() {
@@ -29,29 +29,26 @@ export default function OnboardingTrials() {
   const [inbound, setInbound] = useState<InboundFilter>("all");
   const [segment, setSegment] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<string | null>(null);
-  const [linkedPipeline, setLinkedPipeline] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(50);
 
   // Each panel applies every filter except its own, so you can still see the
   // alternatives to what you clicked.
-  type Skip = "segment" | "stage" | "linked" | null;
+  type Skip = "segment" | "stage" | null;
   const filtered = (skip: Skip) => (data?.trials ?? []).filter((t) => {
     if (brand !== "all" && t.brand !== brand) return false;
     if (inbound !== "all" && t.inbound !== inbound) return false;
     if (skip !== "segment" && segment !== null && segKey(t) !== segment) return false;
     if (skip !== "stage" && stageFilter !== null && t.stageId !== stageFilter) return false;
-    if (skip !== "linked" && linkedPipeline !== null && !t.linked.some((l) => l.pipelineId === linkedPipeline)) return false;
     return true;
   });
   const all = filtered(null);
   const forSegment = filtered("segment");
   const forStage = filtered("stage");
-  const forLinked = filtered("linked");
 
   const segmentRows = useMemo(() => {
     const m = new Map<string, { n: number; active: number; paid: number; lost: number; origin: number }>();
-    for (const s of [...SEGMENTS.map((x) => x.label), "Other / not set"]) m.set(s, { n: 0, active: 0, paid: 0, lost: 0, origin: 0 });
+    for (const s of [...SEGMENTS.map((x) => x.label), "Other brand"]) m.set(s, { n: 0, active: 0, paid: 0, lost: 0, origin: 0 });
     for (const t of forSegment) {
       const r = m.get(segKey(t))!;
       r.n++;
@@ -65,16 +62,6 @@ export default function OnboardingTrials() {
   }, [forSegment, h]);
 
   const stageRows = (data?.stages ?? []).map((s) => ({ ...s, n: forStage.filter((t) => t.stageId === s.id).length }));
-
-  const linkedRows = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const t of forLinked) for (const pid of new Set(t.linked.map((l) => l.pipelineId))) m.set(pid, (m.get(pid) ?? 0) + 1);
-    const kind = new Map((data?.pipelines ?? []).map((p) => [p.id, p.kind]));
-    const order: Record<LinkKind, number> = { sales: 0, onboarding: 1, ops: 2 };
-    return [...m.entries()]
-      .map(([id, n]) => ({ id, n, kind: kind.get(id) ?? ("ops" as LinkKind) }))
-      .sort((a, b) => order[a.kind] - order[b.kind] || b.n - a.n);
-  }, [forLinked, data]);
 
   const q = query.trim().toLowerCase();
   const tableRows = q ? all.filter((t) => t.name.toLowerCase().includes(q)) : all;
@@ -90,13 +77,12 @@ export default function OnboardingTrials() {
   const activeFilters: { label: string; clear: () => void }[] = [];
   if (segment !== null) activeFilters.push({ label: segment, clear: () => setSegment(null) });
   if (stageFilter !== null) activeFilters.push({ label: `Stage: ${h.stageLabel.get(stageFilter)}`, clear: () => setStageFilter(null) });
-  if (linkedPipeline !== null) activeFilters.push({ label: `Linked to: ${h.pipelineLabel.get(linkedPipeline)}`, clear: () => setLinkedPipeline(null) });
 
   return (
     <Page>
       <PageHeader
         title="Onboarding Trials"
-        intro={<>Deals in the Onboarding 2 pipeline created in the selected range, split by AL/RS and &ldquo;Is this an Inbound Account?&rdquo;, with where each one is now and the deal it came from.</>}
+        intro={<>Deals in the Onboarding 2 pipeline created in the selected range, split by AL/RS and inbound (an inbound lead deal is linked), with where each one is now and the deal it came from. The Fix-now list checks every trial in the range for an inbound field that doesn&apos;t match its lead deal.</>}
       >
         <RefreshButton onClick={refresh} loading={loading} />
         <DateRangePicker value={range} onChange={(r) => { setRange(r); setShown(50); }} />
@@ -118,11 +104,13 @@ export default function OnboardingTrials() {
         <Body loading={loading}>
           <KpiRow>
             <Kpi label="Trials" value={k.total.toLocaleString()} sub={`${range.startDate} → ${range.endDate}`} />
-            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · "Is this an Inbound Account?" = Yes`} />
+            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · an inbound lead deal is linked`} />
             <Kpi label="In trial now" value={k.active.toLocaleString()} sub={`${pct(k.active, k.total)} · In Trial + Extended`} />
             <Kpi label="Paid" value={k.paid.toLocaleString()} sub={`${pct(k.paid, k.total)} currently in Paid`} />
             <Kpi label="Origin deal found" value={k.origin.toLocaleString()} sub={`${pct(k.origin, k.total)} · see Linking Rules`} />
           </KpiRow>
+
+          <FixInboundAlert trials={(data?.trials ?? []).filter((t) => brand === "all" || t.brand === brand)} h={h} rangeLabel={range.label} />
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 24, alignItems: "start" }}>
             <Card>
@@ -192,29 +180,6 @@ export default function OnboardingTrials() {
           </div>
 
           <Card>
-            <SectionTitle>Linked deals in other pipelines</SectionTitle>
-            <p style={{ margin: "6px 0 12px", font: "500 12px/1.5 var(--font-sans)", color: "#64748b" }}>
-              Trials with at least one associated deal in each pipeline. Click one to filter.
-            </p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "2px 24px" }}>
-              {linkedRows.map((r, i) => {
-                const sel = linkedPipeline === r.id;
-                const newKind = i === 0 || linkedRows[i - 1].kind !== r.kind;
-                return (
-                  <div key={r.id} style={newKind ? { gridColumnStart: 1 } : undefined}>
-                    {newKind && <div style={{ font: "700 10px var(--font-sans)", letterSpacing: "0.08em", textTransform: "uppercase", color: "#94a3b8", margin: i ? "10px 0 4px" : "0 0 4px" }}>{KIND_LABEL[r.kind]}</div>}
-                    <button onClick={() => setLinkedPipeline(sel ? null : r.id)} className="hover:bg-gray-50"
-                      style={{ display: "flex", justifyContent: "space-between", width: "100%", padding: "5px 6px", border: 0, borderRadius: 6, background: sel ? "#E6EFFD" : "transparent", cursor: "pointer", font: "500 12.5px var(--font-sans)", color: "var(--al-navy)" }}>
-                      <span style={{ fontWeight: r.kind === "sales" ? 700 : 500 }}>{h.pipelineLabel.get(r.id) ?? r.id}</span>
-                      <span><b>{r.n}</b> <span style={{ color: "#94a3b8" }}>{pct(r.n, forLinked.length)}</span></span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-
-          <Card>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
               <SectionTitle>Trials ({tableRows.length.toLocaleString()})</SectionTitle>
               <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(50); }} placeholder="Search by name"
@@ -250,7 +215,7 @@ export default function OnboardingTrials() {
                         {t.origin ? (
                           <>
                             <DealLink href={h.dealUrl(t.origin.dealId)}>{h.pipelineLabel.get(t.origin.pipelineId)}</DealLink>
-                            <div style={{ color: "#64748b", fontSize: 11.5 }}>{t.origin.stage} · {fmtDays(t.origin.daysBeforeTrial)} before</div>
+                            <div style={{ color: "#64748b", fontSize: 11.5 }}>{t.origin.stage} · {fmtRelative(t.origin.daysBeforeTrial)}</div>
                           </>
                         ) : <span style={{ color: "#B91C1C", fontWeight: 600 }}>None found</span>}
                       </td>

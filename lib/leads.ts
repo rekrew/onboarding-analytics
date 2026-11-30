@@ -38,10 +38,20 @@ export interface Lead {
   createdAt: string;
   stage: string;
   status: LeadStatus;
+  /** When the deal entered its current stage. */
+  stageEnteredAt: string | null;
   /** "Number of Sales Activities" (calls, emails, meetings, notes logged on the deal). */
   activities: number;
   contacted: number;
   calls: number;
+  /** Most recent call logged on the deal; only filled for open leads when requested. */
+  lastCalledAt: string | null;
+  /** Most recent call, note or meeting on the deal and the rep who logged it (open leads, when requested). */
+  lastTouchAt: string | null;
+  lastTouchBy: string | null;
+  /** The rep holding the lead: their Working stage, else Deal Owner, else whoever last touched it. */
+  holder: string | null;
+  holderVia: "stage" | "owner" | "last touch" | null;
   lastActivity: string | null;
   lastContacted: string | null;
   nextActivity: string | null;
@@ -100,17 +110,19 @@ async function searchAll(filters: any[], properties: string[]) {
 
 const cache = new Map<string, { at: number; data: Promise<Lead[]> }>();
 
-export function getLeads(startMs: number, endMs: number, dateBy: LeadDateBy, withTrials: boolean, fresh = false) {
-  const key = `${dateBy}:${withTrials}:${startMs}-${endMs}`;
+export interface LeadOptions { withTrials?: boolean; withLastCall?: boolean }
+
+export function getLeads(startMs: number, endMs: number, dateBy: LeadDateBy, opts: LeadOptions = {}, fresh = false) {
+  const key = `${dateBy}:${!!opts.withTrials}:${!!opts.withLastCall}:${startMs}-${endMs}`;
   const hit = cache.get(key);
   if (!fresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.data;
-  const data = loadLeads(startMs, endMs, dateBy, withTrials);
+  const data = loadLeads(startMs, endMs, dateBy, opts);
   cache.set(key, { at: Date.now(), data });
   data.catch(() => cache.delete(key));
   return data;
 }
 
-async function loadLeads(startMs: number, endMs: number, dateBy: LeadDateBy, withTrials: boolean): Promise<Lead[]> {
+async function loadLeads(startMs: number, endMs: number, dateBy: LeadDateBy, opts: LeadOptions): Promise<Lead[]> {
   const [pipelines, owners] = await Promise.all([getPipelines(), getOwners()]);
   const raw: any[] = [];
 
@@ -144,9 +156,15 @@ async function loadLeads(startMs: number, endMs: number, dateBy: LeadDateBy, wit
       createdAt: p.createdate,
       stage,
       status,
+      stageEnteredAt: enteredAt(p.dealstage),
       activities: Number(p.num_notes) || 0,
       contacted: Number(p.num_contacted_notes) || 0,
       calls: Number(p.hs_number_of_call_engagements) || 0,
+      lastCalledAt: null,
+      lastTouchAt: null,
+      lastTouchBy: null,
+      holder: null,
+      holderVia: null,
       lastActivity: p.notes_last_updated || null,
       lastContacted: p.notes_last_contacted || null,
       nextActivity: p.notes_next_activity_date || null,
@@ -159,8 +177,89 @@ async function loadLeads(startMs: number, endMs: number, dateBy: LeadDateBy, wit
     };
   });
 
-  if (withTrials) await attachTrials(leads, pipelines);
+  if (opts.withTrials) await attachTrials(leads, pipelines);
+  if (opts.withLastCall) {
+    const open = leads.filter((l) => OPEN_STATUSES.has(l.status));
+    await attachTouches(open, owners);
+    assignHolders(open);
+  }
   return leads;
+}
+
+const OPEN_STATUSES = new Set<LeadStatus>(["new", "working", "pool"]);
+
+/** Rep name from a "<Rep> Working" stage, e.g. "Fran Working" → "Fran". */
+export const repFromStage = (stage: string) => (/working$/i.test(stage.trim()) ? stage.replace(/\s*working$/i, "").trim() : null);
+
+/**
+ * Last call, and last call / note / meeting with who logged it. HubSpot keeps
+ * counts on the deal but not these, so this reads the deal's associated
+ * engagements. Only run for open leads, to keep the load small.
+ */
+async function attachTouches(leads: Lead[], owners: Map<string, string>) {
+  const ids = leads.filter((l) => l.activities > 0 || l.calls > 0).map((l) => l.id);
+  const byDeal = new Map<string, { object: string; id: string }[]>();
+  for (const object of ["calls", "notes", "meetings"]) {
+    for (let i = 0; i < ids.length; i += 500) {
+      const res = await hs<any>(`/crm/v4/associations/deals/${object}/batch/read`, { inputs: ids.slice(i, i + 500).map((id) => ({ id })) });
+      for (const r of res.results ?? []) {
+        const list = byDeal.get(String(r.from.id)) ?? [];
+        for (const t of r.to ?? []) list.push({ object, id: String(t.toObjectId) });
+        byDeal.set(String(r.from.id), list);
+      }
+      await sleep(120);
+    }
+  }
+  const info = new Map<string, { at: string; owner: string | null }>();
+  for (const object of ["calls", "notes", "meetings"]) {
+    const eIds = [...new Set([...byDeal.values()].flat().filter((e) => e.object === object).map((e) => e.id))];
+    for (let i = 0; i < eIds.length; i += 100) {
+      const res = await hs<any>(`/crm/v3/objects/${object}/batch/read`, {
+        inputs: eIds.slice(i, i + 100).map((id) => ({ id })),
+        properties: ["hs_timestamp", "hubspot_owner_id"],
+      });
+      for (const e of res.results ?? []) {
+        const p = e.properties ?? {};
+        if (p.hs_timestamp) info.set(`${object}:${e.id}`, { at: p.hs_timestamp, owner: p.hubspot_owner_id ? owners.get(String(p.hubspot_owner_id)) ?? null : null });
+      }
+      await sleep(120);
+    }
+  }
+  const now = new Date().toISOString();
+  for (const l of leads) {
+    const touches = (byDeal.get(l.id) ?? [])
+      .map((e) => ({ object: e.object, ...info.get(`${e.object}:${e.id}`)! }))
+      .filter((t) => t.at && t.at <= now)
+      .sort((a, b) => b.at.localeCompare(a.at));
+    l.lastCalledAt = touches.find((t) => t.object === "calls")?.at ?? null;
+    const last = touches.find((t) => t.owner) ?? touches[0];
+    l.lastTouchAt = last?.at ?? null;
+    l.lastTouchBy = last?.owner ?? null;
+  }
+}
+
+/**
+ * Who holds each lead. Reps are known by first name in stage names ("Fran
+ * Working") and by full name as HubSpot users, so a user whose first name
+ * matches a Working-stage rep is shown by that short name.
+ */
+function assignHolders(leads: Lead[]) {
+  const short = new Set(leads.map((l) => repFromStage(l.stage)).filter((r): r is string => !!r));
+  // Stage names can shorten the first name ("Fran" for Francis); HubSpot users
+  // can be in capitals ("FRANCIS ESTIVO").
+  const title = (n: string) => n.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  const toRep = (full: string) => {
+    const first = full.split(/\s+/)[0].toLowerCase();
+    return [...short].find((r) => first === r.toLowerCase())
+      ?? [...short].find((r) => r.length >= 3 && first.startsWith(r.toLowerCase()))
+      ?? title(full);
+  };
+  for (const l of leads) {
+    const stageRep = repFromStage(l.stage);
+    if (stageRep) { l.holder = stageRep; l.holderVia = "stage"; }
+    else if (l.owner) { l.holder = toRep(l.owner); l.holderVia = "owner"; }
+    else if (l.lastTouchBy) { l.holder = toRep(l.lastTouchBy); l.holderVia = "last touch"; }
+  }
 }
 
 /** The Onboarding 2 deal each lead became: the associated one created closest to Closed - Won. */

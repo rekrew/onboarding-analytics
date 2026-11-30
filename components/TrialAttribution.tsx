@@ -24,7 +24,7 @@ export default function TrialAttribution() {
 
   const trials = (data?.trials ?? []).filter((t) => brand === "all" || t.brand === brand);
   const attributed = trials.filter((t) => t.attribution);
-  const inboundNoLead = trials.filter((t) => t.inbound === "Yes" && !t.attribution);
+  const inboundNoLead = trials.filter((t) => t.inboundField === "Yes" && t.origin?.kind !== "inbound");
 
   const add = (r: Tally, t: Trial) => {
     r.n++;
@@ -96,7 +96,7 @@ export default function TrialAttribution() {
             <Kpi label="Attributed trials" value={attributed.length.toLocaleString()} sub="Trials whose origin is an inbound lead deal" />
             <Kpi label="Paid" value={total.paid.toLocaleString()} sub={`${pct(total.paid, total.n)} have a Date Paid`} accent="#047857" />
             <Kpi label="Paid channels" value={pct(attributed.filter((t) => ["Paid Search", "Bing Ads", "Paid Social", "Paid AI"].includes(t.attribution!.bucket)).length, attributed.length)} sub="Google, Bing, Meta and AI ads" />
-            <Kpi label="Inbound, no lead deal" value={inboundNoLead.length.toLocaleString()} sub={`Marked inbound, but no lead deal found`} accent={inboundNoLead.length ? "#B45309" : undefined} />
+            <Kpi label="Field says inbound, no lead deal" value={inboundNoLead.length.toLocaleString()} sub={`"Is this an Inbound Account?" = Yes, but no inbound deal linked; counted as not inbound`} accent={inboundNoLead.length ? "#B45309" : undefined} />
           </KpiRow>
 
           <Card>
