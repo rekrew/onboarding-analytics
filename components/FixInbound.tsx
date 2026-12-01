@@ -25,6 +25,8 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
   const [resolved, setResolved] = useState<Map<string, Resolved>>(new Map());
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Rows ticked for bulk Resolve / Unresolve.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -35,23 +37,27 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
     return () => { cancelled = true; };
   }, []);
 
-  async function resolve(dealId: string) {
-    const note = window.prompt("Resolve this trial so it stops showing here. Note (optional):", "");
+  /** Resolve one or several trials; `key` marks which button shows as busy. */
+  async function resolve(dealIds: string[], key: string) {
+    const what = dealIds.length === 1 ? "this trial" : `these ${dealIds.length} trials`;
+    const note = window.prompt(`Resolve ${what} so they stop showing here. Note (optional):`, "");
     if (note === null) return;
-    setBusy(dealId); setResolveError(null);
+    setBusy(key); setResolveError(null);
     try {
-      const res = await fetch("/api/resolved", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealId, note }) });
+      const res = await fetch("/api/resolved", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealIds, note }) });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error);
-      setResolved((m) => new Map(m).set(dealId, j.item));
+      setResolved((m) => { const n = new Map(m); for (const it of j.items as Resolved[]) n.set(it.dealId, it); return n; });
+      setSelected((s) => { const n = new Set(s); dealIds.forEach((id) => n.delete(id)); return n; });
     } catch (e) { setResolveError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
   }
-  async function unresolve(dealId: string) {
-    setBusy(dealId); setResolveError(null);
+  async function unresolve(dealIds: string[], key: string) {
+    setBusy(key); setResolveError(null);
     try {
-      const res = await fetch("/api/resolved", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealId }) });
+      const res = await fetch("/api/resolved", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ list: "inbound-field", dealIds }) });
       if (!res.ok) throw new Error((await res.json()).error);
-      setResolved((m) => { const n = new Map(m); n.delete(dealId); return n; });
+      setResolved((m) => { const n = new Map(m); dealIds.forEach((id) => n.delete(id)); return n; });
+      setSelected((s) => { const n = new Set(s); dealIds.forEach((id) => n.delete(id)); return n; });
     } catch (e) { setResolveError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
   }
 
@@ -60,6 +66,12 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
   const issues = allIssues.filter(({ t }) => !resolved.has(t.id));
   const resolvedIssues = allIssues.filter(({ t }) => resolved.has(t.id));
   const rows = viewResolved ? resolvedIssues : issues;
+  // Only ticks on rows in the current view count.
+  const picked = rows.filter(({ t }) => selected.has(t.id)).map(({ t }) => t.id);
+  const visibleIds = rows.slice(0, shown).map(({ t }) => t.id);
+  const allVisiblePicked = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleVisible = () => setSelected((s) => { const n = new Set(s); visibleIds.forEach((id) => (allVisiblePicked ? n.delete(id) : n.add(id))); return n; });
   const checked = trials.filter((t) => CHECKED_BRANDS[t.brand]).length;
   const count = (says: string, should: string) => issues.filter(({ i }) => i.says === says && i.should === should).length;
   const kinds = [
@@ -79,7 +91,7 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
       </SectionTitle>
       <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       {resolvedIssues.length > 0 && (
-        <button onClick={() => { setViewResolved(!viewResolved); setShown(50); }} style={chip(viewResolved ? "#0360E6" : "#475569", viewResolved ? "#E6EFFD" : "#F1F5F9")}>
+        <button onClick={() => { setViewResolved(!viewResolved); setShown(50); setSelected(new Set()); }} style={chip(viewResolved ? "#0360E6" : "#475569", viewResolved ? "#E6EFFD" : "#F1F5F9")}>
           {viewResolved ? "Back to open ×" : `Resolved (${resolvedIssues.length})`}
         </button>
       )}
@@ -98,6 +110,22 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
         &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s latest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
         Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;. If a row is right as it is, <b>Resolve</b> it and it won&apos;t show here again.
       </Note>
+      {rows.length > 0 && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 8px", minHeight: 26 }}>
+          {picked.length > 0 ? (
+            <>
+              <span style={{ font: "600 12.5px var(--font-sans)", color: "var(--al-navy)" }}>{picked.length.toLocaleString()} selected</span>
+              {viewResolved
+                ? <button onClick={() => unresolve(picked, "bulk")} disabled={busy === "bulk"} style={chip("#475569", "#F1F5F9")}>{busy === "bulk" ? "…" : `Unresolve ${picked.length}`}</button>
+                : <button onClick={() => resolve(picked, "bulk")} disabled={busy === "bulk"} style={chip("#047857", "#D1FAE5")}>{busy === "bulk" ? "…" : `Resolve ${picked.length}`}</button>}
+              {picked.length < rows.length && (
+                <button onClick={() => setSelected((s) => new Set([...s, ...rows.map(({ t }) => t.id)]))} style={chip("#0360E6", "#E6EFFD")}>Select all {rows.length.toLocaleString()}</button>
+              )}
+              <button onClick={() => setSelected(new Set())} style={chip("#475569", "#F1F5F9")}>Clear</button>
+            </>
+          ) : <span style={{ color: "#94a3b8", font: "500 12px var(--font-sans)" }}>Tick rows to {viewResolved ? "unresolve" : "resolve"} several at once.</span>}
+        </div>
+      )}
       {kinds.length > 0 && !viewResolved && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0 8px" }}>
           {kinds.map((k) => <span key={k.l} style={chip("#B91C1C", "#FEE2E2")}>{k.l}: <b>{k.n.toLocaleString()}</b></span>)}
@@ -108,6 +136,9 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
           <table className="w-full text-left" style={{ font: "500 12.5px var(--font-sans)" }}>
             <thead>
               <tr style={thRow}>
+                <th className="pb-2 pr-2" style={{ width: 24 }}>
+                  <input type="checkbox" checked={allVisiblePicked} onChange={toggleVisible} aria-label="Select all shown rows" title="Select all shown rows" />
+                </th>
                 <th className="pb-2 pr-3">Trial</th>
                 <th className="pb-2 px-2">Opened</th>
                 <th className="pb-2 px-2">AL/RS</th>
@@ -123,7 +154,8 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
               {rows.slice(0, shown).map(({ t, i }) => {
                 const res = resolved.get(t.id);
                 return (
-                <tr key={t.id} style={{ borderTop: "1px solid #F1F1F4", verticalAlign: "top" }}>
+                <tr key={t.id} style={{ borderTop: "1px solid #F1F1F4", verticalAlign: "top", background: selected.has(t.id) ? "#F0F6FF" : undefined }}>
+                  <td className="py-2 pr-2"><input type="checkbox" checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.name}`} /></td>
                   <td className="py-2 pr-3"><DealLink href={h.dealUrl(t.id)} strong>{t.name}</DealLink></td>
                   <td className="py-2 px-2" style={{ whiteSpace: "nowrap" }}>{fmtDate(t.createdAt)}</td>
                   <td className="py-2 px-2">{brandShort(t.brand)}</td>
@@ -141,10 +173,10 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                         <span style={{ color: "#64748b" }}>{fmtDate(res.at)}{res.by ? ` · ${res.by.split("@")[0]}` : ""}</span>
                         {res.note && <span style={{ color: "#334155", whiteSpace: "normal", maxWidth: 240 }}>{res.note}</span>}
-                        <button onClick={() => unresolve(t.id)} disabled={busy === t.id} style={{ ...chip("#475569", "#F1F5F9"), alignSelf: "flex-start" }}>{busy === t.id ? "…" : "Unresolve"}</button>
+                        <button onClick={() => unresolve([t.id], t.id)} disabled={busy === t.id} style={{ ...chip("#475569", "#F1F5F9"), alignSelf: "flex-start" }}>{busy === t.id ? "…" : "Unresolve"}</button>
                       </div>
                     ) : (
-                      <button onClick={() => resolve(t.id)} disabled={busy === t.id} style={chip("#047857", "#D1FAE5")}>{busy === t.id ? "…" : "Resolve"}</button>
+                      <button onClick={() => resolve([t.id], t.id)} disabled={busy === t.id} style={chip("#047857", "#D1FAE5")}>{busy === t.id ? "…" : "Resolve"}</button>
                     )}
                   </td>
                 </tr>
