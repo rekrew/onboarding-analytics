@@ -7,8 +7,10 @@
  *   1. Only associated deals in these four pipelines count, whatever the
  *      trial's AL/RS (no pipeline is preferred over another):
  *        Inbound Leads, AL Sales Pipe, RS Inbound, RS Sales Pipe
- *   2. The origin deal is the one of those with the most recent create date.
- *   3. Inbound account: the origin deal is in Inbound Leads or RS Inbound
+ *   2. A deal in a "Qualified Null" stage is ignored when the trial has more
+ *      than one deal in that same pipeline (the other one is the real lead).
+ *   3. The origin deal is the newest remaining one by create date.
+ *   4. Inbound account: the origin deal is in Inbound Leads or RS Inbound
  *      (Trial.inbound). An older inbound deal doesn't count when a sales pipe
  *      deal was created after it. The marketing channel comes from that
  *      inbound origin deal (Trial.lead).
@@ -47,8 +49,18 @@ function newest(trialCreatedAt: string, cands: Candidate[]): Origin | null {
   };
 }
 
-/** The most recently created associated deal in any of the four origin pipelines. */
+const QUALIFIED_NULL = /qualified null/i;
+
+/** Candidates in the four origin pipelines, minus Qualified Null deals that share their pipeline with another deal. */
+export function originCandidates(linked: Candidate[]): Candidate[] {
+  const inPipes = linked.filter((c) => c.pipelineId in ORIGIN_PIPELINES);
+  const perPipe = new Map<string, number>();
+  for (const c of inPipes) perPipe.set(c.pipelineId, (perPipe.get(c.pipelineId) ?? 0) + 1);
+  return inPipes.filter((c) => !(QUALIFIED_NULL.test(c.stage) && perPipe.get(c.pipelineId)! > 1));
+}
+
+/** The most recently created qualifying deal in the four origin pipelines. */
 export function pickOrigin(trialCreatedAt: string, linked: Candidate[]): Origin | null {
-  return newest(trialCreatedAt, linked.filter((c) => c.pipelineId in ORIGIN_PIPELINES));
+  return newest(trialCreatedAt, originCandidates(linked));
 }
 
