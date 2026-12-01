@@ -37,6 +37,8 @@ export interface LinkedDeal {
   stage: string;
   kind: LinkKind;
   createdAt: string | null;
+  /** Came in through a HubSpot import, so its create date is the import day, not when the lead came in. */
+  imported: boolean;
   /** How it is tied to the trial: associated with the deal itself, or a deal of the trial's contact or company. */
   via: LinkVia;
 }
@@ -240,7 +242,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
     indirect.set(id, m);
   }
   const linkedIds = [...new Set([...assoc.values(), ...[...indirect.values()].map((m) => [...m.keys()])].flat())];
-  const linkedDeals = await readDeals(linkedIds);
+  const linkedDeals = await readDeals(linkedIds, ["dealname", "pipeline", "dealstage", "createdate", "hs_object_source_label"]);
 
   const trials: Trial[] = deals.map((d) => {
     const p = d.properties;
@@ -262,6 +264,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
         stage: pl?.stages.get(l.dealstage ?? "") ?? l.dealstage ?? "",
         kind: kindOf(l.pipeline),
         createdAt: l.createdate ?? null,
+        imported: l.hs_object_source_label === "IMPORT",
         via,
       });
     }

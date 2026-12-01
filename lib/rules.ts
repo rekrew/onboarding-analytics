@@ -12,6 +12,8 @@
  *   2. A deal in a "Qualified Null" stage is ignored when the trial has more
  *      than one deal in that same pipeline (the other one is the real lead).
  *   3. Only deals created before the trial (the Onboarding 2 deal) count.
+ *      Imported deals (HubSpot record source "Import") always count: their
+ *      create date is the import day (mostly Oct 31, 2024), not the real one.
  *      If one of those is won (Closed - Won / CLOSED DEAL), lost ones
  *      (Not Interested, BAD LEAD, …; see LOST_STAGE) are skipped.
  *   4. The origin deal is the one of those created closest to the trial, i.e.
@@ -37,7 +39,7 @@ export const INBOUND_PIPELINE_IDS = Object.keys(ORIGIN_PIPELINES).filter((id) =>
 /** Brands whose trials are checked against "Is this an Inbound Account?". */
 export const CHECKED_BRANDS: Record<string, BrandCode> = { "ANSWERING LEGAL": "AL", "RING SAVVY": "RS" };
 
-export interface Candidate { id: string; pipelineId: string; stage: string; createdAt: string | null }
+export interface Candidate { id: string; pipelineId: string; stage: string; createdAt: string | null; imported?: boolean }
 
 export interface Origin {
   dealId: string; kind: OriginKind; code: BrandCode; pipelineId: string; stage: string; createdAt: string | null;
@@ -45,17 +47,22 @@ export interface Origin {
   daysBeforeTrial: number | null;
 }
 
+/** Whether a deal counts as created before the trial (imported deals always do). */
+export function createdBefore(c: Candidate, trialCreatedAt: string): boolean {
+  if (!c.createdAt) return false;
+  return !!c.imported || new Date(c.createdAt).getTime() <= new Date(trialCreatedAt).getTime();
+}
+
 /** The candidate created most recently before the trial; deals created after it are skipped. */
 function closestBefore(trialCreatedAt: string, cands: Candidate[]): Origin | null {
-  const trialMs = new Date(trialCreatedAt).getTime();
   const c = cands
-    .filter((x) => x.createdAt && new Date(x.createdAt).getTime() <= trialMs)
+    .filter((x) => createdBefore(x, trialCreatedAt))
     .sort((a, b) => new Date(b.createdAt!).getTime() - new Date(a.createdAt!).getTime())[0];
   if (!c) return null;
   const meta = ORIGIN_PIPELINES[c.pipelineId];
   return {
     dealId: c.id, kind: meta.kind, code: meta.code, pipelineId: c.pipelineId, stage: c.stage, createdAt: c.createdAt,
-    daysBeforeTrial: c.createdAt ? (new Date(trialCreatedAt).getTime() - new Date(c.createdAt).getTime()) / 86_400_000 : null,
+    daysBeforeTrial: c.createdAt ? Math.max(0, (new Date(trialCreatedAt).getTime() - new Date(c.createdAt).getTime()) / 86_400_000) : null,
   };
 }
 
@@ -65,11 +72,10 @@ export const WON_STAGE = /^(closed - won|closed deal)$/i;
 /** Lost / dead stages in the four pipes. */
 export const LOST_STAGE = /^(not interested|nfdm not interested|not interested - no pitch|not for me|ngop|bad lead|spam lead|fake info|features not offered|3rd party vendors.*|do not touch)$/i;
 
-const createdBy = (c: Candidate, trialCreatedAt: string) => !!c.createdAt && new Date(c.createdAt).getTime() <= new Date(trialCreatedAt).getTime();
 
 /** Lost deals are skipped when the trial has a won deal created before it. */
 export function skipsLost(trialCreatedAt: string, cands: Candidate[]): boolean {
-  return cands.some((c) => createdBy(c, trialCreatedAt) && WON_STAGE.test(c.stage.trim()));
+  return cands.some((c) => createdBefore(c, trialCreatedAt) && WON_STAGE.test(c.stage.trim()));
 }
 
 /** Candidates in the four origin pipelines, minus Qualified Null deals that share their pipeline with another deal. */

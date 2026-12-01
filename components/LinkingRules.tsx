@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import DateRangePicker from "./DateRangePicker";
 import type { Trial } from "@/lib/trials";
-import { CHECKED_BRANDS, ORIGIN_PIPELINES, originCandidates, skipsLost, LOST_STAGE } from "@/lib/rules";
+import { CHECKED_BRANDS, ORIGIN_PIPELINES, originCandidates, skipsLost, LOST_STAGE, createdBefore } from "@/lib/rules";
 import {
   useTrials, defaultRange, makeHelpers, BRAND_OPTIONS, brandShort, pct, fmtDate, fmtRelative, thRow, chip, Card,
   SectionTitle, Note, Kpi, KpiRow, Segmented, FilterBar, RefreshButton, PageHeader, LoadState, Page, Body, DealLink,
@@ -39,7 +39,7 @@ export default function LinkingRules() {
 
   const list = cell ? trials.filter((t) => t.inboundField === cell.prop && ruleOf(t) === cell.rule) : mismatches;
 
-  const isAfter = (t: Trial, d: { createdAt: string | null }) => !d.createdAt || new Date(d.createdAt).getTime() > new Date(t.createdAt).getTime();
+  const isAfter = (t: Trial, d: { id: string; pipelineId: string; stage: string; createdAt: string | null; imported?: boolean }) => !createdBefore(d, t.createdAt);
 
   /** What the rule found among the trial's deals in the four origin pipelines. */
   function reason(t: Trial): string {
@@ -86,7 +86,7 @@ export default function LinkingRules() {
                 <li>A trial&apos;s candidate deals are the deals <b>associated with it</b>, plus the deals of its <b>contact</b> and <b>company</b>. A company with more than 10 deals is skipped as a catch-all record (e.g. &ldquo;na&rdquo;, Better Business Bureau).</li>
                 <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
                 <li>A deal in <b>Qualified Null</b> is ignored when the trial has more than one deal in that same pipeline.</li>
-                <li>Only deals <b>created before the trial</b> (the Onboarding 2 deal) count; deals created after it are ignored.</li>
+                <li>Only deals <b>created before the trial</b> (the Onboarding 2 deal) count; deals created after it are ignored. <b>Imported</b> deals always count, because their create date is the import day (mostly Oct 31, 2024), not when the lead came in.</li>
                 <li>If one of those is <b>won</b> (Closed - Won or CLOSED DEAL), <b>lost</b> deals are ignored (Not Interested, Not Interested - No Pitch, NFDM Not Interested, NOT FOR ME, NGOP, BAD LEAD, SPAM LEAD, FAKE INFO, Features Not Offered, 3rd party vendors, DO NOT TOUCH).</li>
                 <li>The <b>origin deal</b> is the remaining one created <b>closest to the trial</b>, i.e. the most recent one before it.</li>
                 <li>The trial is an <b>inbound account</b> when that deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
@@ -165,7 +165,7 @@ export default function LinkingRules() {
                           {rel.map((l) => (
                             <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) && !isAfter(t, l) && !lostSkipped(l) ? 1 : 0.55 }}>
                               <DealLink href={h.dealUrl(l.id)}>{h.pipelineLabel.get(l.pipelineId)}</DealLink>
-                              <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}{l.via !== "deal" && ` · via ${l.via}`}</span>
+                              <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}{l.via !== "deal" && ` · via ${l.via}`}{l.imported && " · imported"}</span>
                               {lostSkipped(l) && !isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: lost, a won deal exists</span>}
                               {counted.has(l.id) && isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: created after trial</span>}
                               {!counted.has(l.id) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: Qualified Null</span>}
