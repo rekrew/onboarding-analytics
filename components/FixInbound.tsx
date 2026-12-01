@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { Trial } from "@/lib/trials";
-import { CHECKED_BRANDS } from "@/lib/rules";
+import { CHECKED_BRANDS, noOriginLabel } from "@/lib/rules";
 import ExportButton from "./ExportButton";
 import type { Resolved } from "@/app/api/resolved/route";
 import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note, DealLink, StagePill } from "./ui";
@@ -87,7 +87,7 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
         <ExportButton name="inbound-fix-list" rows={() => issues.map(({ t, i }) => ({
           id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Sales rep": t.salesRep,
           "Field says": i.says, "Should be": i.should, Status: h.stageOf(t),
-          "Newest deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : "None",
+          "Newest deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : noOriginLabel(t),
           "Newest deal ID": t.origin?.dealId ?? "", "Newest deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
         }))} />
       )}
@@ -133,7 +133,7 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                   <td className="py-2 px-2" style={{ minWidth: 180 }}>
                     {t.lead
                       ? <><DealLink href={h.dealUrl(t.lead.dealId)}>{h.pipelineLabel.get(t.lead.pipelineId)}</DealLink> <span style={{ color: "#64748b" }}>· {t.lead.stage}</span></>
-                      : <span style={{ color: "#64748b" }}>None</span>}
+                      : <span style={{ color: "#64748b" }}>{t.origin ? "None" : noOriginLabel(t)}</span>}
                   </td>
                   <td className="py-2 px-2" style={{ whiteSpace: "nowrap" }}><StagePill t={t} h={h} /></td>
                   <td className="py-2 pl-2" style={{ whiteSpace: "nowrap" }}>

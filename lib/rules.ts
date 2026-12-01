@@ -60,6 +60,11 @@ export function originCandidates(linked: Candidate[]): Candidate[] {
 }
 
 /** The most recently created qualifying deal in the four origin pipelines. */
+/** Shown instead of "None" when a trial has no origin deal: "Streak" for trials imported from Streak. */
+export function noOriginLabel(t: { streakImport?: boolean }, none = "None"): string {
+  return t.streakImport ? "Streak" : none;
+}
+
 export function pickOrigin(trialCreatedAt: string, linked: Candidate[]): Origin | null {
   return newest(trialCreatedAt, originCandidates(linked));
 }

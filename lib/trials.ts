@@ -59,6 +59,8 @@ export interface Trial {
   origin: Origin | null;
   /** The origin deal when it is an inbound lead deal (Inbound Leads / RS Inbound); otherwise null. */
   lead: Origin | null;
+  /** The Onboarding 2 deal came from a HubSpot import of a Streak export (record source detail names the Streak file). */
+  streakImport: boolean;
   /** Marketing channel of the inbound lead deal, per its brand's dashboard rules. */
   attribution: Attribution | null;
 }
@@ -74,6 +76,7 @@ export interface TrialsResponse {
 const TRIAL_PROPS = [
   "dealname", "createdate", "dealstage", "al_rs", "is_this_an_inbound_account_",
   "sales_rep", "trial_starts", "trial_ends", "date_paid",
+  "hs_object_source_label", "hs_object_source_detail_1",
 ];
 
 /** Which date the range applies to: when the trial was created, or when it paid. */
@@ -237,6 +240,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       linked,
       origin: pickOrigin(p.createdate, linked),
       lead: null,
+      streakImport: p.hs_object_source_label === "IMPORT" && /streak/i.test(p.hs_object_source_detail_1 ?? ""),
       attribution: null,
     };
   });

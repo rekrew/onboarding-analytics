@@ -4,6 +4,7 @@ import DateRangePicker from "./DateRangePicker";
 import FixInboundAlert from "./FixInbound";
 import ExportButton from "./ExportButton";
 import type { Trial } from "@/lib/trials";
+import { noOriginLabel } from "@/lib/rules";
 import {
   useTrials, defaultRange, makeHelpers, GROUP_STYLE, STAGE_GROUP, BRAND_OPTIONS, INBOUND_OPTIONS, brandShort,
   pct, fmtDate, fmtRelative, thRow, chip, Card, SectionTitle, Kpi, KpiRow, Segmented, FilterBar, RefreshButton,
@@ -187,7 +188,7 @@ export default function OnboardingTrials() {
               <ExportButton name="onboarding-trials" rows={() => tableRows.map((t) => ({
                 id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Inbound?": t.inbound,
                 "Inbound field": t.inboundField, Status: h.stageOf(t), "Sales rep": t.salesRep,
-                "Origin deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : "None",
+                "Origin deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : noOriginLabel(t),
                 "Origin deal ID": t.origin?.dealId ?? "", "Origin deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
                 Channel: t.attribution?.channel ?? "", "Date paid": t.datePaid?.slice(0, 10) ?? "",
               }))} />
@@ -227,7 +228,9 @@ export default function OnboardingTrials() {
                             <DealLink href={h.dealUrl(t.origin.dealId)}>{h.pipelineLabel.get(t.origin.pipelineId)}</DealLink>
                             <div style={{ color: "#64748b", fontSize: 11.5 }}>{t.origin.stage} · {fmtRelative(t.origin.daysBeforeTrial)}</div>
                           </>
-                        ) : <span style={{ color: "#B91C1C", fontWeight: 600 }}>None found</span>}
+                        ) : t.streakImport
+                          ? <span style={{ color: "#475569", fontWeight: 600 }} title="No deal in the 4 pipes; this trial was imported from Streak">Streak</span>
+                          : <span style={{ color: "#B91C1C", fontWeight: 600 }}>None found</span>}
                       </td>
                       <td className="py-2 px-2" style={{ minWidth: 150 }}>
                         {t.attribution ? (

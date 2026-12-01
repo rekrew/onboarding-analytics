@@ -42,6 +42,7 @@ export default function LinkingRules() {
   /** What the rule found among the trial's deals in the four origin pipelines. */
   function reason(t: Trial): string {
     const when = (d: { daysBeforeTrial: number | null }) => `${fmtRelative(d.daysBeforeTrial)}${Math.abs(d.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial`;
+    if (!t.origin && t.streakImport) return "Imported from Streak; no associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
     if (!t.origin) return "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
     const origin = `Most recent: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
     const older = t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES && ORIGIN_PIPELINES[l.pipelineId].kind === "inbound" && l.id !== t.origin!.dealId);
