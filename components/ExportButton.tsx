@@ -25,8 +25,10 @@ export default function ExportButton({ rows, name, label = "Export CSV" }: { row
       const a = document.createElement("a");
       a.href = url;
       a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `${name}.csv`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setMsg(note || null);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
@@ -40,7 +42,7 @@ export default function ExportButton({ rows, name, label = "Export CSV" }: { row
       <button onClick={run} disabled={busy}
         title="CSV with deal ID, the account form's email and phone numbers, and matching WhatConverts leads"
         style={{ border: "1px solid #E2E8F0", background: "#fff", color: "var(--al-navy)", borderRadius: 8, padding: "5px 12px", font: "600 12.5px var(--font-sans)", cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1 }}>
-        {busy ? "Exporting… (searching WhatConverts)" : label}
+        {busy ? "Exporting…" : label}
       </button>
       {msg && <span style={{ font: "500 11.5px var(--font-sans)", color: "#B45309", maxWidth: 360 }}>{msg}</span>}
     </span>

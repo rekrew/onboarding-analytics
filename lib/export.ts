@@ -4,7 +4,7 @@
  * those phone numbers or that email.
  */
 import { hs, sleep } from "./hubspot";
-import { whatConvertsConfigured, phonesIn, findLeads, pool, type WcLead } from "./whatconverts";
+import { whatConvertsConfigured, phonesIn, allLeads, type WcLead } from "./whatconverts";
 
 /** Account-form fields on the Onboarding 2 deal. */
 export const FORM_EMAIL = "email";
@@ -16,8 +16,8 @@ export const FORM_PHONES: Record<string, string> = {
   phone_number_to_collect_credit_card: "Phone to collect credit card",
 };
 
-/** Whole-export cap on WhatConverts lookups (its limit is 10,000 a day). */
-export const WC_MAX_TRIALS = 1000;
+/** WhatConverts is searched for the newest this-many trials (bounds the bulk download). */
+export const WC_MAX_TRIALS = 5000;
 
 export interface ExportRow { id: string; createdAt: string; [col: string]: string }
 
@@ -41,28 +41,39 @@ export async function buildExport(rows: ExportRow[], withWc: boolean): Promise<{
     await sleep(120);
   }
 
-  // WhatConverts: one lookup per distinct phone and email, dated to the trial.
-  const wc = new Map<string, WcLead[]>();
+  // WhatConverts: leads matching the form's phones or email, dated to the trial.
   let note = "";
   const doWc = withWc && whatConvertsConfigured();
   if (withWc && !whatConvertsConfigured()) note = "WhatConverts not searched: WHATCONVERTS_API_TOKEN / WHATCONVERTS_API_SECRET are not set.";
-  else if (doWc && rows.length > WC_MAX_TRIALS) note = `WhatConverts searched for the newest ${WC_MAX_TRIALS} trials only (daily API limit).`;
+  else if (doWc && rows.length > WC_MAX_TRIALS) note = `WhatConverts searched for the newest ${WC_MAX_TRIALS} trials only.`;
   const wcRows = doWc ? [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, WC_MAX_TRIALS) : [];
-  const lookups = new Map<string, { by: { phone: string } | { email: string }; endMs: number }>();
-  for (const r of wcRows) {
-    const p = props.get(r.id) ?? {};
-    const endMs = new Date(r.createdAt).getTime() + 7 * 86_400_000;
-    for (const f of Object.keys(FORM_PHONES)) for (const ph of phonesIn(p[f])) lookups.set(`p:${ph}:${r.id}`, { by: { phone: ph }, endMs });
-    const email = (p[FORM_EMAIL] ?? "").trim().toLowerCase();
-    if (email.includes("@")) lookups.set(`e:${email}:${r.id}`, { by: { email }, endMs });
+  // One bulk download covering every trial's window (395 days before it to 7 days after), matched here.
+  const DAY = 86_400_000;
+  const hitsByTrial = new Map<string, { lead: WcLead; on: string }[]>();
+  if (wcRows.length) {
+    const times = wcRows.map((r) => new Date(r.createdAt).getTime());
+    try {
+      const leads = await allLeads(Math.min(...times) - 395 * DAY, Math.min(Date.now(), Math.max(...times) + 7 * DAY));
+      const byPhone = new Map<string, typeof leads>(), byEmail = new Map<string, typeof leads>();
+      for (const l of leads) {
+        for (const ph of l.phones) byPhone.set(ph, [...(byPhone.get(ph) ?? []), l]);
+        if (l.email.includes("@")) byEmail.set(l.email, [...(byEmail.get(l.email) ?? []), l]);
+      }
+      for (const r of wcRows) {
+        const p = props.get(r.id) ?? {};
+        const t = new Date(r.createdAt).getTime();
+        const inWindow = (l: { ms: number }) => l.ms >= t - 395 * DAY && l.ms <= t + 7 * DAY;
+        const hits: { lead: WcLead; on: string }[] = [];
+        const phones = new Set(Object.keys(FORM_PHONES).flatMap((f) => phonesIn(p[f])));
+        for (const ph of phones) for (const l of byPhone.get(ph) ?? []) if (inWindow(l)) hits.push({ lead: l, on: ph });
+        const email = (p[FORM_EMAIL] ?? "").trim().toLowerCase();
+        if (email.includes("@")) for (const l of byEmail.get(email) ?? []) if (inWindow(l)) hits.push({ lead: l, on: email });
+        hitsByTrial.set(r.id, hits);
+      }
+    } catch (e: any) {
+      note = [note, `WhatConverts search failed: ${e.message}`].filter(Boolean).join(" ");
+    }
   }
-  const keys = [...lookups.keys()];
-  const errors: string[] = [];
-  await pool(keys, 8, async (k) => {
-    try { wc.set(k, await findLeads(lookups.get(k)!.by, lookups.get(k)!.endMs)); }
-    catch (e: any) { if (errors.length < 3) errors.push(e.message); }
-  });
-  if (errors.length) note = [note, `Some WhatConverts lookups failed: ${errors[0]}`].filter(Boolean).join(" ");
 
   const extra = ["Deal ID", "Form email", ...Object.values(FORM_PHONES), ...(doWc ? ["WhatConverts leads", "WC matched on", "WC first lead", "WC lead type", "WC source / medium", "WC campaign", "WC lead IDs"] : [])];
   const base = Object.keys(rows[0] ?? {}).filter((c) => c !== "id" && c !== "createdAt");
@@ -71,16 +82,11 @@ export async function buildExport(rows: ExportRow[], withWc: boolean): Promise<{
     const p = props.get(r.id) ?? {};
     const cells: unknown[] = [r.createdAt.slice(0, 10), ...base.map((c) => r[c]), r.id, p[FORM_EMAIL] ?? "", ...Object.keys(FORM_PHONES).map((f) => phonesIn(p[f]).join(" ") || (p[f] ?? ""))];
     if (doWc) {
-      const hits: { lead: WcLead; on: string }[] = [];
-      for (const [k, leads] of wc) {
-        if (!k.endsWith(`:${r.id}`)) continue;
-        const on = k.split(":")[1];
-        for (const lead of leads) hits.push({ lead, on });
-      }
+      const hits = hitsByTrial.get(r.id) ?? [];
       const uniq = [...new Map(hits.map((h) => [h.lead.id, h])).values()].sort((a, b) => a.lead.at.localeCompare(b.lead.at));
       const first = uniq[0];
       cells.push(
-        wcRows.some((x) => x.id === r.id) ? uniq.length : "not searched",
+        hitsByTrial.has(r.id) ? uniq.length : "not searched",
         [...new Set(uniq.map((h) => h.on))].join(" "),
         first?.lead.at.slice(0, 10) ?? "", first?.lead.type ?? "",
         first ? [first.lead.source, first.lead.medium].filter(Boolean).join(" / ") : "", first?.lead.campaign ?? "",
