@@ -109,7 +109,7 @@ export default function ClosedVsOpened() {
                 </tbody>
               </table>
             </div>
-            <Note>Closed won is dated by when the lead entered Closed - Won; trials by when the Onboarding 2 deal was created; a trial is &ldquo;inbound&rdquo; when its newest deal (of Inbound Leads, AL Sales Pipe, RS Inbound, RS Sales Pipe) is an inbound lead deal.</Note>
+            <Note>Closed won is dated by when the lead entered Closed - Won; trials by when the Onboarding 2 deal was created; a trial is &ldquo;inbound&rdquo; when its latest deal created before it (of Inbound Leads, AL Sales Pipe, RS Inbound, RS Sales Pipe) is an inbound lead deal.</Note>
           </Card>
 
           <Card>

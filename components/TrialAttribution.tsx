@@ -157,7 +157,7 @@ export default function TrialAttribution() {
           <Card>
             <SectionTitle>How trials are credited</SectionTitle>
             <ol style={{ margin: "12px 0 0", paddingLeft: 20, font: "500 12.5px/1.7 var(--font-sans)", color: "#334155" }}>
-              <li>Each trial is credited through its <b>inbound lead deal</b> (Inbound Leads or RS Inbound), when that is the trial&apos;s newest deal. Other trials aren&apos;t marketing leads and aren&apos;t attributed.</li>
+              <li>Each trial is credited through its <b>inbound lead deal</b> (Inbound Leads or RS Inbound), when that is the trial&apos;s latest deal created before it. Other trials aren&apos;t marketing leads and aren&apos;t attributed.</li>
               <li>The lead deal&apos;s first and last touch are recovered from property history when HubSpot overwrote them with a form or meeting link, or with &ldquo;Auto-tagged PPC&rdquo;.</li>
               <li><b>Answering Legal only:</b> Bing Ads if any field names Bing and there&apos;s no Google click id; then Paid AI if an AI assistant is the UTM source with a paid medium.</li>
               <li><b>Paid channels count on first OR last touch:</b> Google Ads (gclid or a paid-search signal), then Meta Ads (fbclid or a paid-social signal).</li>

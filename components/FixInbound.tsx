@@ -8,7 +8,7 @@ import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note
 
 /**
  * A trial whose "Is this an Inbound Account?" doesn't match whether it has a
- * newest deal in the four pipes (Yes exactly when it is an inbound lead deal), or was
+ * latest deal in the four pipes created before the trial (Yes exactly when it is an inbound lead deal), or was
  * left blank. Only AL and RS trials are checked; other brands have no inbound
  * pipeline.
  */
@@ -87,15 +87,15 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
         <ExportButton name="inbound-fix-list" rows={() => issues.map(({ t, i }) => ({
           id: t.id, createdAt: t.createdAt, Trial: t.name, "AL/RS": brandShort(t.brand), "Sales rep": t.salesRep,
           "Field says": i.says, "Should be": i.should, Status: h.stageOf(t),
-          "Newest deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : noOriginLabel(t),
-          "Newest deal ID": t.origin?.dealId ?? "", "Newest deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
+          "Origin deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : noOriginLabel(t),
+          "Origin deal ID": t.origin?.dealId ?? "", "Origin deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
         }))} />
       )}
       </span>
       </div>
       {resolveError && <div style={{ color: "#B45309", font: "500 12px var(--font-sans)", margin: "6px 0" }}>{resolveError}</div>}
       <Note>
-        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s newest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
+        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s latest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
         Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;. If a row is right as it is, <b>Resolve</b> it and it won&apos;t show here again.
       </Note>
       {kinds.length > 0 && !viewResolved && (

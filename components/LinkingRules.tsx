@@ -10,7 +10,7 @@ import {
 } from "./ui";
 
 type RuleKind = "inbound" | "outbound" | "none";
-const RULE_LABEL: Record<RuleKind, string> = { inbound: "Newest is an inbound deal", outbound: "Newest is a sales pipe deal", none: "No deal in the 4 pipes" };
+const RULE_LABEL: Record<RuleKind, string> = { inbound: "Latest before trial is inbound", outbound: "Latest before trial is sales pipe", none: "No deal before the trial" };
 const ruleOf = (t: Trial): RuleKind => (t.lead ? "inbound" : t.origin ? "outbound" : "none");
 
 /** Disagrees with "Is this an Inbound Account?" */
@@ -39,13 +39,17 @@ export default function LinkingRules() {
 
   const list = cell ? trials.filter((t) => t.inboundField === cell.prop && ruleOf(t) === cell.rule) : mismatches;
 
+  const isAfter = (t: Trial, d: { createdAt: string | null }) => !d.createdAt || new Date(d.createdAt).getTime() > new Date(t.createdAt).getTime();
+
   /** What the rule found among the trial's deals in the four origin pipelines. */
   function reason(t: Trial): string {
     const when = (d: { daysBeforeTrial: number | null }) => `${fmtRelative(d.daysBeforeTrial)}${Math.abs(d.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial`;
-    if (!t.origin && t.streakImport) return "Imported from Streak; no associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
-    if (!t.origin) return "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe";
-    const origin = `Most recent: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
-    const older = t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES && ORIGIN_PIPELINES[l.pipelineId].kind === "inbound" && l.id !== t.origin!.dealId);
+    const later = originCandidates(t.linked).some((c) => isAfter(t, c));
+    const none = "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial" + (later ? " (only ones created after it)" : "");
+    if (!t.origin && t.streakImport) return `Imported from Streak. ${none}`;
+    if (!t.origin) return none;
+    const origin = `Latest before the trial: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
+    const older = originCandidates(t.linked).filter((l) => ORIGIN_PIPELINES[l.pipelineId].kind === "inbound" && l.id !== t.origin!.dealId && !isAfter(t, l));
     if (t.origin.kind === "outbound" && older.length) return `${origin}. Not inbound: its ${h.pipelineLabel.get(older[0].pipelineId)} deal is older.`;
     return origin;
   }
@@ -72,7 +76,7 @@ export default function LinkingRules() {
             <Kpi label="Trials (AL + RS)" value={trials.length.toLocaleString()} />
             <Kpi label="Rule agrees with field" value={pct(agree, trials.length)} sub={`${agree.toLocaleString()} trials`} accent="#047857" />
             <Kpi label="To review" value={mismatches.length.toLocaleString()} sub="Field and rule disagree" accent={mismatches.length ? "#B45309" : undefined} />
-            <Kpi label="Several candidate deals" value={multi.toLocaleString()} sub="2+ deals in the 4 pipes; the newest is the origin" />
+            <Kpi label="Several candidate deals" value={multi.toLocaleString()} sub="2+ deals in the 4 pipes; the latest before the trial is the origin" />
           </KpiRow>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 24, alignItems: "start" }}>
@@ -82,8 +86,9 @@ export default function LinkingRules() {
                 <li>Trials are linked to other deals by HubSpot <b>deal-to-deal associations</b>.</li>
                 <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
                 <li>A deal in <b>Qualified Null</b> is ignored when the trial has more than one deal in that same pipeline.</li>
-                <li>The <b>origin deal</b> is the remaining one with the <b>most recent create date</b>.</li>
-                <li>The trial is an <b>inbound account</b> when that newest deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
+                <li>Only deals <b>created before the trial</b> (the Onboarding 2 deal) count; deals created after it are ignored.</li>
+                <li>The <b>origin deal</b> is the remaining one created <b>closest to the trial</b>, i.e. the most recent one before it.</li>
+                <li>The trial is an <b>inbound account</b> when that deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
               </ol>
               <Note>The rules live in lib/rules.ts.</Note>
             </Card>
@@ -155,9 +160,10 @@ export default function LinkingRules() {
                         <td className="py-2 pl-2" style={{ minWidth: 240 }}>
                           {rel.length === 0 && <span style={{ color: "#cbd5e1" }}>—</span>}
                           {rel.map((l) => (
-                            <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) ? 1 : 0.55 }}>
+                            <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) && !isAfter(t, l) ? 1 : 0.55 }}>
                               <DealLink href={h.dealUrl(l.id)}>{h.pipelineLabel.get(l.pipelineId)}</DealLink>
                               <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}</span>
+                              {counted.has(l.id) && isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: created after trial</span>}
                               {!counted.has(l.id) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: Qualified Null</span>}
                               {t.origin?.dealId === l.id && <span style={{ ...chip("#047857", "#D1FAE5"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>origin</span>}
                             </div>

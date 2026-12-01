@@ -46,7 +46,7 @@ export interface Trial {
   stageId: string;
   /** "ANSWERING LEGAL", "RING SAVVY", … straight from AL/RS. */
   brand: string;
-  /** Inbound account: Yes when the origin deal (newest of the four pipes) is in an inbound pipe (lib/rules.ts). Used across the dashboard. */
+  /** Inbound account: Yes when the origin deal (latest of the four pipes created before the trial) is in an inbound pipe (lib/rules.ts). Used across the dashboard. */
   inbound: "Yes" | "No";
   /** The HubSpot field "Is this an Inbound Account?" collapsed to Yes / No / (not set); shown only for comparison. */
   inboundField: "Yes" | "No" | "(not set)";

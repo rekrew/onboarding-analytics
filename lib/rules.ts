@@ -9,8 +9,10 @@
  *        Inbound Leads, AL Sales Pipe, RS Inbound, RS Sales Pipe
  *   2. A deal in a "Qualified Null" stage is ignored when the trial has more
  *      than one deal in that same pipeline (the other one is the real lead).
- *   3. The origin deal is the newest remaining one by create date.
- *   4. Inbound account: the origin deal is in Inbound Leads or RS Inbound
+ *   3. Only deals created before the trial (the Onboarding 2 deal) count.
+ *   4. The origin deal is the one of those created closest to the trial, i.e.
+ *      the most recent one created before it.
+ *   5. Inbound account: the origin deal is in Inbound Leads or RS Inbound
  *      (Trial.inbound). An older inbound deal doesn't count when a sales pipe
  *      deal was created after it. The marketing channel comes from that
  *      inbound origin deal (Trial.lead).
@@ -35,12 +37,16 @@ export interface Candidate { id: string; pipelineId: string; stage: string; crea
 
 export interface Origin {
   dealId: string; kind: OriginKind; code: BrandCode; pipelineId: string; stage: string; createdAt: string | null;
-  /** Days the deal was created before the trial; negative when created after it. */
+  /** Days the deal was created before the trial (never negative). */
   daysBeforeTrial: number | null;
 }
 
-function newest(trialCreatedAt: string, cands: Candidate[]): Origin | null {
-  const c = [...cands].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+/** The candidate created most recently before the trial; deals created after it are skipped. */
+function closestBefore(trialCreatedAt: string, cands: Candidate[]): Origin | null {
+  const trialMs = new Date(trialCreatedAt).getTime();
+  const c = cands
+    .filter((x) => x.createdAt && new Date(x.createdAt).getTime() <= trialMs)
+    .sort((a, b) => new Date(b.createdAt!).getTime() - new Date(a.createdAt!).getTime())[0];
   if (!c) return null;
   const meta = ORIGIN_PIPELINES[c.pipelineId];
   return {
@@ -59,13 +65,13 @@ export function originCandidates(linked: Candidate[]): Candidate[] {
   return inPipes.filter((c) => !(QUALIFIED_NULL.test(c.stage) && perPipe.get(c.pipelineId)! > 1));
 }
 
-/** The most recently created qualifying deal in the four origin pipelines. */
 /** Shown instead of "None" when a trial has no origin deal: "Streak" for trials imported from Streak. */
 export function noOriginLabel(t: { streakImport?: boolean }, none = "None"): string {
   return t.streakImport ? "Streak" : none;
 }
 
+/** Created before the trial and closest to it, among the qualifying deals in the four origin pipelines. */
 export function pickOrigin(trialCreatedAt: string, linked: Candidate[]): Origin | null {
-  return newest(trialCreatedAt, originCandidates(linked));
+  return closestBefore(trialCreatedAt, originCandidates(linked));
 }
 
