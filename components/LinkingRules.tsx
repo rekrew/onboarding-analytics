@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import DateRangePicker from "./DateRangePicker";
 import type { Trial } from "@/lib/trials";
-import { CHECKED_BRANDS, ORIGIN_PIPELINES, originCandidates } from "@/lib/rules";
+import { CHECKED_BRANDS, ORIGIN_PIPELINES, originCandidates, skipsLost, LOST_STAGE } from "@/lib/rules";
 import {
   useTrials, defaultRange, makeHelpers, BRAND_OPTIONS, brandShort, pct, fmtDate, fmtRelative, thRow, chip, Card,
   SectionTitle, Note, Kpi, KpiRow, Segmented, FilterBar, RefreshButton, PageHeader, LoadState, Page, Body, DealLink,
@@ -87,6 +87,7 @@ export default function LinkingRules() {
                 <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
                 <li>A deal in <b>Qualified Null</b> is ignored when the trial has more than one deal in that same pipeline.</li>
                 <li>Only deals <b>created before the trial</b> (the Onboarding 2 deal) count; deals created after it are ignored.</li>
+                <li>If one of those is <b>won</b> (Closed - Won or CLOSED DEAL), <b>lost</b> deals are ignored (Not Interested, Not Interested - No Pitch, NFDM Not Interested, NOT FOR ME, NGOP, BAD LEAD, SPAM LEAD, FAKE INFO, Features Not Offered, 3rd party vendors, DO NOT TOUCH).</li>
                 <li>The <b>origin deal</b> is the remaining one created <b>closest to the trial</b>, i.e. the most recent one before it.</li>
                 <li>The trial is an <b>inbound account</b> when that deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
               </ol>
@@ -149,6 +150,8 @@ export default function LinkingRules() {
                   {list.slice(0, 300).map((t) => {
                     const rel = t.linked.filter((l) => l.pipelineId in ORIGIN_PIPELINES).sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
                     const counted = new Set(originCandidates(t.linked).map((c) => c.id));
+                    const dropLost = skipsLost(t.createdAt, originCandidates(t.linked));
+                    const lostSkipped = (l: { id: string; stage: string }) => dropLost && counted.has(l.id) && LOST_STAGE.test(l.stage.trim());
                     return (
                       <tr key={t.id} style={{ borderTop: "1px solid #F1F1F4", verticalAlign: "top" }}>
                         <td className="py-2 pr-3"><DealLink href={h.dealUrl(t.id)} strong>{t.name}</DealLink></td>
@@ -160,9 +163,10 @@ export default function LinkingRules() {
                         <td className="py-2 pl-2" style={{ minWidth: 240 }}>
                           {rel.length === 0 && <span style={{ color: "#cbd5e1" }}>—</span>}
                           {rel.map((l) => (
-                            <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) && !isAfter(t, l) ? 1 : 0.55 }}>
+                            <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) && !isAfter(t, l) && !lostSkipped(l) ? 1 : 0.55 }}>
                               <DealLink href={h.dealUrl(l.id)}>{h.pipelineLabel.get(l.pipelineId)}</DealLink>
                               <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}{l.via !== "deal" && ` · via ${l.via}`}</span>
+                              {lostSkipped(l) && !isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: lost, a won deal exists</span>}
                               {counted.has(l.id) && isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: created after trial</span>}
                               {!counted.has(l.id) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: Qualified Null</span>}
                               {t.origin?.dealId === l.id && <span style={{ ...chip("#047857", "#D1FAE5"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>origin</span>}

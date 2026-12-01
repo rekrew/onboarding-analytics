@@ -12,6 +12,8 @@
  *   2. A deal in a "Qualified Null" stage is ignored when the trial has more
  *      than one deal in that same pipeline (the other one is the real lead).
  *   3. Only deals created before the trial (the Onboarding 2 deal) count.
+ *      If one of those is won (Closed - Won / CLOSED DEAL), lost ones
+ *      (Not Interested, BAD LEAD, …; see LOST_STAGE) are skipped.
  *   4. The origin deal is the one of those created closest to the trial, i.e.
  *      the most recent one created before it.
  *   5. Inbound account: the origin deal is in Inbound Leads or RS Inbound
@@ -58,6 +60,17 @@ function closestBefore(trialCreatedAt: string, cands: Candidate[]): Origin | nul
 }
 
 const QUALIFIED_NULL = /qualified null/i;
+/** Won stages: Closed - Won (Inbound Leads / RS Inbound), CLOSED DEAL (sales pipes). */
+export const WON_STAGE = /^(closed - won|closed deal)$/i;
+/** Lost / dead stages in the four pipes. */
+export const LOST_STAGE = /^(not interested|nfdm not interested|not interested - no pitch|not for me|ngop|bad lead|spam lead|fake info|features not offered|3rd party vendors.*|do not touch)$/i;
+
+const createdBy = (c: Candidate, trialCreatedAt: string) => !!c.createdAt && new Date(c.createdAt).getTime() <= new Date(trialCreatedAt).getTime();
+
+/** Lost deals are skipped when the trial has a won deal created before it. */
+export function skipsLost(trialCreatedAt: string, cands: Candidate[]): boolean {
+  return cands.some((c) => createdBy(c, trialCreatedAt) && WON_STAGE.test(c.stage.trim()));
+}
 
 /** Candidates in the four origin pipelines, minus Qualified Null deals that share their pipeline with another deal. */
 export function originCandidates(linked: Candidate[]): Candidate[] {
@@ -74,6 +87,8 @@ export function noOriginLabel(t: { streakImport?: boolean }, none = "None"): str
 
 /** Created before the trial and closest to it, among the qualifying deals in the four origin pipelines. */
 export function pickOrigin(trialCreatedAt: string, linked: Candidate[]): Origin | null {
-  return closestBefore(trialCreatedAt, originCandidates(linked));
+  const cands = originCandidates(linked);
+  const dropLost = skipsLost(trialCreatedAt, cands);
+  return closestBefore(trialCreatedAt, dropLost ? cands.filter((c) => !LOST_STAGE.test(c.stage.trim())) : cands);
 }
 
