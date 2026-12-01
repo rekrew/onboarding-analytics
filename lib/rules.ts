@@ -2,7 +2,9 @@
  * Linking and inbound rules — how an Onboarding 2 trial is tied to the deal it
  * came from, and when that makes it an inbound account.
  *
- * Trials are linked to other deals by HubSpot deal-to-deal associations.
+ * A trial's candidate deals are the deals associated with it, plus the deals of
+ * its associated contacts and companies (companies with more than 10 deals are
+ * skipped as catch-all records).
  *
  *   1. Only associated deals in these four pipelines count, whatever the
  *      trial's AL/RS (no pipeline is preferred over another):

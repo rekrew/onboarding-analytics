@@ -1,5 +1,5 @@
 import { hs, sleep, getPortalInfo, type PortalInfo } from "./hubspot";
-import { pickOrigin, type Origin } from "./rules";
+import { pickOrigin, ORIGIN_PIPELINES, type Origin } from "./rules";
 import { classifyLeadDeal, needsHistory, ATTRIBUTION_PROPERTIES, type Attribution } from "./attribution/classify";
 import { fetchDealHistories } from "./attribution/history";
 
@@ -37,7 +37,11 @@ export interface LinkedDeal {
   stage: string;
   kind: LinkKind;
   createdAt: string | null;
+  /** How it is tied to the trial: associated with the deal itself, or a deal of the trial's contact or company. */
+  via: LinkVia;
 }
+
+export type LinkVia = "deal" | "contact" | "company";
 
 export interface Trial {
   id: string;
@@ -84,6 +88,9 @@ export type DateBy = "created" | "paid";
 
 
 const NONE = "(not set)";
+
+/** A company with more deals than this is a catch-all record, not one firm, so its deals aren't used. */
+const MAX_COMPANY_DEALS = 10;
 
 // ── Pipelines ────────────────────────────────────────────────────────────────
 
@@ -157,10 +164,15 @@ async function searchTrials(startMs: number, endMs: number, dateBy: DateBy): Pro
 // ── Associations ─────────────────────────────────────────────────────────────
 
 async function getAssociatedDealIds(dealIds: string[]): Promise<Map<string, string[]>> {
+  return batchAssoc("deals", "deals", dealIds);
+}
+
+/** IDs of `to` records associated with each `from` record. */
+async function batchAssoc(from: string, to: string, ids: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  for (let i = 0; i < dealIds.length; i += 500) {
-    const chunk = dealIds.slice(i, i + 500);
-    const res = await hs<any>("/crm/v4/associations/deals/deals/batch/read", {
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const res = await hs<any>(`/crm/v4/associations/${from}/${to}/batch/read`, {
       inputs: chunk.map((id) => ({ id })),
     });
     for (const r of res.results ?? []) {
@@ -205,16 +217,43 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
     getPipelines(), getPortalInfo(), searchTrials(startMs, endMs, dateBy),
   ]);
 
-  const assoc = await getAssociatedDealIds(deals.map((d) => String(d.id)));
-  const linkedIds = [...new Set([...assoc.values()].flat())];
+  const trialIds = deals.map((d) => String(d.id));
+  const [assoc, contactsOf, companiesOf] = await Promise.all([
+    getAssociatedDealIds(trialIds), batchAssoc("deals", "contacts", trialIds), batchAssoc("deals", "companies", trialIds),
+  ]);
+  // Deals of the trial's contacts and companies also qualify as origin deals.
+  const [contactDeals, companyDeals] = await Promise.all([
+    batchAssoc("contacts", "deals", [...new Set([...contactsOf.values()].flat())]),
+    batchAssoc("companies", "deals", [...new Set([...companiesOf.values()].flat())]),
+  ]);
+  const indirect = new Map<string, Map<string, LinkVia>>();
+  for (const id of trialIds) {
+    const m = new Map<string, LinkVia>();
+    for (const c of contactsOf.get(id) ?? []) for (const did of contactDeals.get(c) ?? []) m.set(did, "contact");
+    for (const c of companiesOf.get(id) ?? []) {
+      const cds = companyDeals.get(c) ?? [];
+      if (cds.length > MAX_COMPANY_DEALS) continue; // catch-all records ("na", Better Business Bureau) tie unrelated firms together
+      for (const did of cds) if (!m.has(did)) m.set(did, "company");
+    }
+    m.delete(id);
+    for (const did of assoc.get(id) ?? []) m.delete(did);
+    indirect.set(id, m);
+  }
+  const linkedIds = [...new Set([...assoc.values(), ...[...indirect.values()].map((m) => [...m.keys()])].flat())];
   const linkedDeals = await readDeals(linkedIds);
 
   const trials: Trial[] = deals.map((d) => {
     const p = d.properties;
     const linked: LinkedDeal[] = [];
-    for (const lid of assoc.get(String(d.id)) ?? []) {
+    const ties: [string, LinkVia][] = [
+      ...(assoc.get(String(d.id)) ?? []).map((id): [string, LinkVia] => [id, "deal"]),
+      ...indirect.get(String(d.id))!.entries(),
+    ];
+    for (const [lid, via] of ties) {
       const l = linkedDeals.get(lid);
       if (!l || !l.pipeline) continue;
+      // Contact / company deals only matter as origin candidates.
+      if (via !== "deal" && !(l.pipeline in ORIGIN_PIPELINES)) continue;
       const pl = pipelines.get(l.pipeline);
       linked.push({
         id: lid,
@@ -223,6 +262,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
         stage: pl?.stages.get(l.dealstage ?? "") ?? l.dealstage ?? "",
         kind: kindOf(l.pipeline),
         createdAt: l.createdate ?? null,
+        via,
       });
     }
     return {

@@ -11,7 +11,7 @@ private-app token.
 
 ## Tabs
 
-- **Onboarding Trials**: a "Fix now" list at the top of new trials (in the date range) whose "Is this an Inbound Account?" doesn't match the rule or is blank. Below that, Onboarding 2 deals by AL/RS and inbound (its latest deal in the four sales/lead pipes created before the trial is an inbound lead deal), stage.
+- **Onboarding Trials**: a "Fix now" list at the top of new trials (in the date range) whose "Is this an Inbound Account?" doesn't match the rule or is blank. Below that, Onboarding 2 deals by AL/RS and inbound (its latest deal in the four sales/lead pipes created before the trial, found through the trial, its contact or its company, is an inbound lead deal), stage.
 - **Trial Attribution**: each trial credited to the channel of its inbound lead deal, using the AL / RS
   Monthly Reporting rules (`lib/attribution/` — the classifiers are verbatim copies; keep them in sync).
 - **Salesmen Performance**: trials, paid and days-to-pay by Sales Rep.

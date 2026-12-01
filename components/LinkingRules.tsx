@@ -83,7 +83,7 @@ export default function LinkingRules() {
             <Card>
               <SectionTitle>The rules</SectionTitle>
               <ol style={{ margin: "12px 0 0", paddingLeft: 20, font: "500 12.5px/1.7 var(--font-sans)", color: "#334155" }}>
-                <li>Trials are linked to other deals by HubSpot <b>deal-to-deal associations</b>.</li>
+                <li>A trial&apos;s candidate deals are the deals <b>associated with it</b>, plus the deals of its <b>contact</b> and <b>company</b>. A company with more than 10 deals is skipped as a catch-all record (e.g. &ldquo;na&rdquo;, Better Business Bureau).</li>
                 <li>Only associated deals in <b>Inbound Leads, AL Sales Pipe, RS Inbound and RS Sales Pipe</b> count, whatever the trial&apos;s AL/RS. No pipeline is preferred over another.</li>
                 <li>A deal in <b>Qualified Null</b> is ignored when the trial has more than one deal in that same pipeline.</li>
                 <li>Only deals <b>created before the trial</b> (the Onboarding 2 deal) count; deals created after it are ignored.</li>
@@ -162,7 +162,7 @@ export default function LinkingRules() {
                           {rel.map((l) => (
                             <div key={l.id} style={{ fontWeight: t.origin?.dealId === l.id ? 700 : 500, opacity: counted.has(l.id) && !isAfter(t, l) ? 1 : 0.55 }}>
                               <DealLink href={h.dealUrl(l.id)}>{h.pipelineLabel.get(l.pipelineId)}</DealLink>
-                              <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}</span>
+                              <span style={{ color: "#64748b" }}> · {l.stage} · {fmtDate(l.createdAt)}{l.via !== "deal" && ` · via ${l.via}`}</span>
                               {counted.has(l.id) && isAfter(t, l) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: created after trial</span>}
                               {!counted.has(l.id) && <span style={{ ...chip("#64748b", "#F1F5F9"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>ignored: Qualified Null</span>}
                               {t.origin?.dealId === l.id && <span style={{ ...chip("#047857", "#D1FAE5"), marginLeft: 6, padding: "0 6px", fontSize: 10 }}>origin</span>}
