@@ -3,7 +3,7 @@
  * phone numbers (from the Onboarding 2 deal) and any WhatConverts leads for
  * those phone numbers or that email.
  */
-import { hs, sleep } from "./hubspot";
+import { hs, sleep, getPortalInfo } from "./hubspot";
 import { whatConvertsConfigured, phonesIn, allLeads, type WcLead } from "./whatconverts";
 
 /** Account-form fields on the Onboarding 2 deal. */
@@ -75,12 +75,20 @@ export async function buildExport(rows: ExportRow[], withWc: boolean): Promise<{
     }
   }
 
-  const extra = ["Deal ID", "Form email", ...Object.values(FORM_PHONES), ...(doWc ? ["WhatConverts leads", "WC matched on", "WC first lead", "WC lead type", "WC source / medium", "WC campaign", "WC lead IDs"] : [])];
+  // HubSpot record links: the trial's, and one after every "… deal ID" column the page sent.
+  const portal = await getPortalInfo();
+  const dealLink = (id: string | undefined) => (id && /^\d+$/.test(id.trim()) && portal.portalId ? `https://${portal.uiDomain}/contacts/${portal.portalId}/record/0-3/${id.trim()}` : "");
+  const isDealIdCol = (c: string) => /deal id$/i.test(c.trim());
+  const linkCol = (c: string) => c.trim().replace(/id$/i, "link");
+
+  const extra = ["Deal ID", "Deal link", "Form email", ...Object.values(FORM_PHONES), ...(doWc ? ["WhatConverts leads", "WC matched on", "WC first lead", "WC lead type", "WC source / medium", "WC campaign", "WC lead IDs"] : [])];
   const base = Object.keys(rows[0] ?? {}).filter((c) => c !== "id" && c !== "createdAt");
-  const lines = [["Trial created", ...base, ...extra].map(csvCell).join(",")];
+  const baseHead = base.flatMap((c) => (isDealIdCol(c) ? [c, linkCol(c)] : [c]));
+  const lines = [["Trial created", ...baseHead, ...extra].map(csvCell).join(",")];
   for (const r of rows) {
     const p = props.get(r.id) ?? {};
-    const cells: unknown[] = [r.createdAt.slice(0, 10), ...base.map((c) => r[c]), r.id, p[FORM_EMAIL] ?? "", ...Object.keys(FORM_PHONES).map((f) => phonesIn(p[f]).join(" ") || (p[f] ?? ""))];
+    const baseCells = base.flatMap((c) => (isDealIdCol(c) ? [r[c], dealLink(r[c])] : [r[c]]));
+    const cells: unknown[] = [r.createdAt.slice(0, 10), ...baseCells, r.id, dealLink(r.id), p[FORM_EMAIL] ?? "", ...Object.keys(FORM_PHONES).map((f) => phonesIn(p[f]).join(" ") || (p[f] ?? ""))];
     if (doWc) {
       const hits = hitsByTrial.get(r.id) ?? [];
       const uniq = [...new Map(hits.map((h) => [h.lead.id, h])).values()].sort((a, b) => a.lead.at.localeCompare(b.lead.at));

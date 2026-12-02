@@ -40,7 +40,7 @@ export default function ExportButton({ rows, name, label = "Export CSV" }: { row
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
       <button onClick={run} disabled={busy}
-        title="CSV with deal ID, the account form's email and phone numbers, and matching WhatConverts leads"
+        title="CSV with deal ID and HubSpot link, the account form's email and phone numbers, and matching WhatConverts leads"
         style={{ border: "1px solid #E2E8F0", background: "#fff", color: "var(--al-navy)", borderRadius: 8, padding: "5px 12px", font: "600 12.5px var(--font-sans)", cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1 }}>
         {busy ? "Exporting…" : label}
       </button>
