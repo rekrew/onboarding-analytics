@@ -31,6 +31,8 @@ export interface Attribution {
   channel: string;
   /** Campaign, referring domain or landing page, when there is one. */
   detail: string | null;
+  /** Where it came from: the inbound lead deal (default) or a WhatConverts lead (lib/attribution/whatconverts.ts). */
+  via?: "deal" | "whatconverts";
 }
 
 export const ATTRIBUTION_PROPERTIES = [

@@ -9,16 +9,19 @@ import {
   StagePill, type BrandFilter,
 } from "./ui";
 
-type RuleKind = "inbound" | "outbound" | "none";
-const RULE_LABEL: Record<RuleKind, string> = { inbound: "Latest before trial is inbound", outbound: "Latest before trial is sales pipe", none: "No deal before the trial" };
-const ruleOf = (t: Trial): RuleKind => (t.lead ? "inbound" : t.origin ? "outbound" : "none");
+type RuleKind = "inbound" | "wc" | "outbound" | "none";
+const RULE_KINDS: RuleKind[] = ["inbound", "wc", "outbound", "none"];
+const RULE_LABEL: Record<RuleKind, string> = { inbound: "Latest before trial is inbound", wc: "No deal, WhatConverts call / form", outbound: "Latest before trial is sales pipe", none: "No deal or WhatConverts lead (field stands)" };
+const ruleOf = (t: Trial): RuleKind => (t.lead ? "inbound" : t.origin ? "outbound" : t.wc ? "wc" : "none");
 
-/** Disagrees with "Is this an Inbound Account?" */
-function mismatch(t: Trial): boolean {
-  if (t.inboundField === "Yes") return ruleOf(t) !== "inbound";
-  if (t.inboundField === "No") return ruleOf(t) === "inbound";
+/** The rule has proof against the field. With no deal and no WhatConverts lead, nothing disputes the field. */
+function disputes(prop: string, rule: RuleKind): boolean {
+  if (prop === "Yes") return rule === "outbound";
+  if (prop === "No") return rule === "inbound" || rule === "wc";
   return false;
 }
+/** Disagrees with "Is this an Inbound Account?" */
+const mismatch = (t: Trial): boolean => disputes(t.inboundField, ruleOf(t));
 
 export default function LinkingRules() {
   const [range, setRange] = useState(defaultRange);
@@ -34,7 +37,7 @@ export default function LinkingRules() {
 
   const matrix = (["Yes", "No", "(not set)"] as const).map((prop) => ({
     prop,
-    counts: (["inbound", "outbound", "none"] as RuleKind[]).map((rule) => ({ rule, n: trials.filter((t) => t.inboundField === prop && ruleOf(t) === rule).length })),
+    counts: RULE_KINDS.map((rule) => ({ rule, n: trials.filter((t) => t.inboundField === prop && ruleOf(t) === rule).length })),
   })).filter((r) => r.counts.some((c) => c.n));
 
   const list = cell ? trials.filter((t) => t.inboundField === cell.prop && ruleOf(t) === cell.rule) : mismatches;
@@ -46,8 +49,10 @@ export default function LinkingRules() {
     const when = (d: { daysBeforeTrial: number | null }) => `${fmtRelative(d.daysBeforeTrial)}${Math.abs(d.daysBeforeTrial ?? 0) < 0.5 ? " as" : ""} the trial`;
     const later = originCandidates(t.linked).some((c) => isAfter(t, c));
     const none = "No associated deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial" + (later ? " (only ones created after it)" : "");
-    if (!t.origin && t.streakImport) return `Imported from Streak. ${none}`;
-    if (!t.origin) return none;
+    if (!t.origin && t.wc) return `${none}. WhatConverts ${t.wc.lead.type.toLowerCase()} on ${fmtDate(t.wc.lead.at)} from ${t.wc.on}${t.wc.lead.source ? ` (${[t.wc.lead.source, t.wc.lead.medium].filter(Boolean).join(" / ")})` : ""}, so inbound.`;
+    const stands = `${none}, and no WhatConverts call or web form, so the field stands.`;
+    if (!t.origin && t.streakImport) return `Imported from Streak. ${stands}`;
+    if (!t.origin) return stands;
     const origin = `Latest before the trial: ${h.pipelineLabel.get(t.origin.pipelineId)} deal created ${when(t.origin)} (${t.origin.stage})`;
     const older = originCandidates(t.linked).filter((l) => ORIGIN_PIPELINES[l.pipelineId].kind === "inbound" && l.id !== t.origin!.dealId && !isAfter(t, l));
     if (t.origin.kind === "outbound" && older.length) return `${origin}. Not inbound: its ${h.pipelineLabel.get(older[0].pipelineId)} deal is older.`;
@@ -58,7 +63,7 @@ export default function LinkingRules() {
     <Page>
       <PageHeader
         title="Linking Rules"
-        intro={<>How each Onboarding 2 trial is tied to the deal it came from, and how that compares with &ldquo;Is this an Inbound Account?&rdquo;. The dashboard counts a trial as inbound by the rule; the field is shown here only to compare.</>}
+        intro={<>How each Onboarding 2 trial is tied to the deal it came from, and how that compares with &ldquo;Is this an Inbound Account?&rdquo;. The dashboard counts a trial as inbound by the rule; the field is used only when the rule has no deal or WhatConverts lead to go on.</>}
       >
         <RefreshButton onClick={refresh} loading={loading} />
         <DateRangePicker value={range} onChange={setRange} />
@@ -90,6 +95,8 @@ export default function LinkingRules() {
                 <li>If one of those is <b>won</b> (Closed - Won or CLOSED DEAL), <b>lost</b> deals are ignored (Not Interested, Not Interested - No Pitch, NFDM Not Interested, NOT FOR ME, NGOP, BAD LEAD, SPAM LEAD, FAKE INFO, Features Not Offered, 3rd party vendors, DO NOT TOUCH).</li>
                 <li>The <b>origin deal</b> is the remaining one created <b>closest to the trial</b>, i.e. the most recent one before it.</li>
                 <li>The trial is an <b>inbound account</b> when that deal is in Inbound Leads or RS Inbound. An older inbound deal doesn&apos;t count if a sales pipe deal was created after it. The marketing channel comes from that inbound deal.</li>
+                <li>With <b>no origin deal</b>, the trial is inbound when <b>WhatConverts</b> has a <b>phone call or web form</b> from one of its account-form phone numbers or its email in the 395 days up to the trial.</li>
+                <li>With no origin deal and no such WhatConverts lead, nothing disputes the sales rep, so <b>&ldquo;Is this an Inbound Account?&rdquo; stands</b> as they set it (blank counts as No).</li>
               </ol>
               <Note>The rules live in lib/rules.ts.</Note>
             </Card>
@@ -101,7 +108,7 @@ export default function LinkingRules() {
                 <thead>
                   <tr style={thRow}>
                     <th className="pb-2 pr-3">Inbound field</th>
-                    {(["inbound", "outbound", "none"] as RuleKind[]).map((r) => <th key={r} className="pb-2 px-2 text-right">{RULE_LABEL[r]}</th>)}
+                    {RULE_KINDS.map((r) => <th key={r} className="pb-2 px-2 text-right">{RULE_LABEL[r]}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -109,8 +116,8 @@ export default function LinkingRules() {
                     <tr key={row.prop} style={{ borderTop: "1px solid #F1F1F4" }}>
                       <td className="py-2 pr-3" style={{ fontWeight: 700 }}>{row.prop}</td>
                       {row.counts.map(({ rule, n }) => {
-                        const bad = (row.prop === "Yes" && rule !== "inbound") || (row.prop === "No" && rule === "inbound");
-                        const good = (row.prop === "Yes" && rule === "inbound") || (row.prop === "No" && rule !== "inbound");
+                        const bad = disputes(row.prop, rule);
+                        const good = (row.prop === "Yes" || row.prop === "No") && !bad;
                         const sel = cell?.prop === row.prop && cell?.rule === rule;
                         return (
                           <td key={rule} className="py-1 px-1 text-right">

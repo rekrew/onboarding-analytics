@@ -7,10 +7,11 @@ import type { Resolved } from "@/app/api/resolved/route";
 import { makeHelpers, brandShort, fmtDate, thRow, chip, Card, SectionTitle, Note, DealLink, StagePill } from "./ui";
 
 /**
- * A trial whose "Is this an Inbound Account?" doesn't match whether it has a
- * latest deal in the four pipes created before the trial (Yes exactly when it is an inbound lead deal), or was
- * left blank. Only AL and RS trials are checked; other brands have no inbound
- * pipeline.
+ * A trial whose "Is this an Inbound Account?" is disputed by the rule (its
+ * origin deal, or a WhatConverts call / web form when it has none), or was left
+ * blank. With no origin deal and no WhatConverts lead the field stands, so it
+ * is never flagged. Only AL and RS trials are checked; other brands have no
+ * inbound pipeline.
  */
 export function inboundFieldIssue(t: Trial): { should: "Yes" | "No"; says: string } | null {
   if (!CHECKED_BRANDS[t.brand]) return null;
@@ -75,9 +76,9 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
   const checked = trials.filter((t) => CHECKED_BRANDS[t.brand]).length;
   const count = (says: string, should: string) => issues.filter(({ i }) => i.says === says && i.should === should).length;
   const kinds = [
-    { l: "Field No, has an inbound deal", n: count("No", "Yes") },
-    { l: "Field Yes, no inbound deal", n: count("Yes", "No") },
-    { l: "Blank, has an inbound deal", n: count("(not set)", "Yes") },
+    { l: "Field No, has an inbound deal / WhatConverts lead", n: count("No", "Yes") },
+    { l: "Field Yes, origin is a sales pipe deal", n: count("Yes", "No") },
+    { l: "Blank, has an inbound deal / WhatConverts lead", n: count("(not set)", "Yes") },
     { l: "Blank, no inbound deal", n: count("(not set)", "No") },
   ].filter((k) => k.n);
 
@@ -101,13 +102,15 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
           "Field says": i.says, "Should be": i.should, Status: h.stageOf(t),
           "Origin deal": t.origin ? `${h.pipelineLabel.get(t.origin.pipelineId) ?? ""} · ${t.origin.stage}` : noOriginLabel(t),
           "Origin deal ID": t.origin?.dealId ?? "", "Origin deal created": t.origin?.createdAt?.slice(0, 10) ?? "",
+          "WhatConverts lead": t.wc ? `${t.wc.lead.type} · ${t.wc.lead.at.slice(0, 10)} · ${t.wc.on}` : "",
+          "WhatConverts lead ID": t.wc?.lead.id ?? "",
         }))} />
       )}
       </span>
       </div>
       {resolveError && <div style={{ color: "#B45309", font: "500 12px var(--font-sans)", margin: "6px 0" }}>{resolveError}</div>}
       <Note>
-        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s latest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal or there is none. Blank counts as wrong.
+        &ldquo;Is this an Inbound Account?&rdquo; should be <b>Yes</b> when the trial&apos;s latest deal in Inbound Leads, AL Sales Pipe, RS Inbound or RS Sales Pipe created before the trial is an inbound lead deal, and <b>No</b> when it&apos;s a sales pipe deal. With no such deal, a WhatConverts phone call or web form from the trial&apos;s phones or email makes it <b>Yes</b>; with neither, the rep&apos;s answer stands and isn&apos;t flagged. Blank counts as wrong.
         Use the date picker to choose which trials to check. Fixing the field in HubSpot clears the row on the next refresh; if the lead deal isn&apos;t linked yet, linking it changes &ldquo;should be&rdquo;. If a row is right as it is, <b>Resolve</b> it and it won&apos;t show here again.
       </Note>
       {rows.length > 0 && (
@@ -165,7 +168,9 @@ export default function FixInboundAlert({ trials, h, rangeLabel }: { trials: Tri
                   <td className="py-2 px-2" style={{ minWidth: 180 }}>
                     {t.lead
                       ? <><DealLink href={h.dealUrl(t.lead.dealId)}>{h.pipelineLabel.get(t.lead.pipelineId)}</DealLink> <span style={{ color: "#64748b" }}>· {t.lead.stage}</span></>
-                      : <span style={{ color: "#64748b" }}>{t.origin ? "None" : noOriginLabel(t)}</span>}
+                      : t.wc
+                        ? <span title={`Lead ${t.wc.lead.id} · matched on ${t.wc.on}`}>WhatConverts {t.wc.lead.type.toLowerCase()} <span style={{ color: "#64748b" }}>· {fmtDate(t.wc.lead.at)}</span></span>
+                        : <span style={{ color: "#64748b" }}>{t.origin ? "None" : noOriginLabel(t)}</span>}
                   </td>
                   <td className="py-2 px-2" style={{ whiteSpace: "nowrap" }}><StagePill t={t} h={h} /></td>
                   <td className="py-2 pl-2" style={{ whiteSpace: "nowrap" }}>

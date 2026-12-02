@@ -1,7 +1,10 @@
 import { hs, sleep, getPortalInfo, type PortalInfo } from "./hubspot";
-import { pickOrigin, ORIGIN_PIPELINES, type Origin } from "./rules";
+import { pickOrigin, wcInboundLead, ORIGIN_PIPELINES, WC_LOOKBACK_DAYS, type Origin, type WcMatch } from "./rules";
+import { FORM_EMAIL, FORM_PHONES } from "./export";
+import { whatConvertsConfigured, phonesIn, allLeads, type WcIndexedLead } from "./whatconverts";
 import { classifyLeadDeal, needsHistory, ATTRIBUTION_PROPERTIES, type Attribution } from "./attribution/classify";
 import { fetchDealHistories } from "./attribution/history";
+import { classifyWcLead } from "./attribution/whatconverts";
 
 /**
  * Trials = deals in the Onboarding 2 pipeline, dated by when the deal was
@@ -52,8 +55,10 @@ export interface Trial {
   stageId: string;
   /** "ANSWERING LEGAL", "RING SAVVY", … straight from AL/RS. */
   brand: string;
-  /** Inbound account: Yes when the origin deal (latest of the four pipes created before the trial) is in an inbound pipe (lib/rules.ts). Used across the dashboard. */
+  /** Inbound account per lib/rules.ts: the origin deal, else a WhatConverts call / web form, else the sales rep's field. Used across the dashboard. */
   inbound: "Yes" | "No";
+  /** What decided `inbound`: the origin deal, a WhatConverts lead, or the rep's field (nothing to dispute it). */
+  inboundBy: "deal" | "whatconverts" | "field";
   /** The HubSpot field "Is this an Inbound Account?" collapsed to Yes / No / (not set); shown only for comparison. */
   inboundField: "Yes" | "No" | "(not set)";
   salesRep: string;
@@ -67,8 +72,10 @@ export interface Trial {
   lead: Origin | null;
   /** The Onboarding 2 deal came from a HubSpot import of a Streak export (record source detail names the Streak file). */
   streakImport: boolean;
-  /** Marketing channel of the inbound lead deal, per its brand's dashboard rules. */
+  /** Marketing channel of the inbound lead deal (its brand's dashboard rules), or of the WhatConverts lead when that made it inbound. */
   attribution: Attribution | null;
+  /** No origin deal, but a WhatConverts phone call / web form from the trial's phones or email (rule 6). */
+  wc: WcMatch | null;
 }
 
 export interface TrialsResponse {
@@ -83,6 +90,7 @@ const TRIAL_PROPS = [
   "dealname", "createdate", "dealstage", "al_rs", "is_this_an_inbound_account_",
   "sales_rep", "trial_starts", "trial_ends", "date_paid",
   "hs_object_source_label", "hs_object_source_detail_1",
+  FORM_EMAIL, ...Object.keys(FORM_PHONES),
 ];
 
 /** Which date the range applies to: when the trial was created, or when it paid. */
@@ -214,6 +222,37 @@ export function getTrials(startMs: number, endMs: number, dateBy: DateBy = "crea
   return data;
 }
 
+/**
+ * WhatConverts phone calls / web forms for trials with no origin deal, matched
+ * on the account form's phones and email (lib/rules.ts rule 6). One bulk
+ * download covers them all. If WhatConverts isn't set up or fails, no trial
+ * is matched (so the rep's field stands) and the error is logged.
+ */
+async function matchWhatConverts(trials: Trial[], props: Map<string, Record<string, string | null>>): Promise<Map<string, WcMatch>> {
+  const out = new Map<string, WcMatch>();
+  if (!trials.length || !whatConvertsConfigured()) return out;
+  const times = trials.map((t) => new Date(t.createdAt).getTime());
+  let leads: WcIndexedLead[];
+  try {
+    leads = await allLeads(Math.min(...times) - WC_LOOKBACK_DAYS * 86_400_000, Math.min(Date.now(), Math.max(...times)));
+  } catch (e) {
+    console.error("WhatConverts lookup for trials failed:", e);
+    return out;
+  }
+  const byPhone = new Map<string, WcIndexedLead[]>(), byEmail = new Map<string, WcIndexedLead[]>();
+  for (const l of leads) {
+    for (const ph of l.phones) byPhone.set(ph, [...(byPhone.get(ph) ?? []), l]);
+    if (l.email.includes("@")) byEmail.set(l.email, [...(byEmail.get(l.email) ?? []), l]);
+  }
+  for (const t of trials) {
+    const p = props.get(t.id) ?? {};
+    const phones = [...new Set(Object.keys(FORM_PHONES).flatMap((f) => phonesIn(p[f])))];
+    const m = wcInboundLead(t.createdAt, phones, p[FORM_EMAIL] ?? "", byPhone, byEmail);
+    if (m) out.set(t.id, m);
+  }
+  return out;
+}
+
 async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promise<TrialsResponse> {
   const [pipelines, portal, deals] = await Promise.all([
     getPipelines(), getPortalInfo(), searchTrials(startMs, endMs, dateBy),
@@ -275,6 +314,7 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       stageId: p.dealstage ?? "",
       brand: p.al_rs || NONE,
       inbound: "No",
+      inboundBy: "deal",
       inboundField: (p.is_this_an_inbound_account_ ? (p.is_this_an_inbound_account_ === "No" ? "No" : "Yes") : NONE) as Trial["inboundField"],
       salesRep: p.sales_rep || NONE,
       trialStarts: p.trial_starts || null,
@@ -285,11 +325,22 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       lead: null,
       streakImport: p.hs_object_source_label === "IMPORT" && /streak/i.test(p.hs_object_source_detail_1 ?? ""),
       attribution: null,
+      wc: null,
     };
   });
   for (const t of trials) {
     t.lead = t.origin?.kind === "inbound" ? t.origin : null;
     t.inbound = t.lead ? "Yes" : "No";
+  }
+
+  // No origin deal: a WhatConverts call / web form makes it inbound (rule 6);
+  // otherwise nothing disputes the rep, so their field stands (rule 7).
+  const noOrigin = trials.filter((t) => !t.origin);
+  const wcMatches = await matchWhatConverts(noOrigin, new Map(deals.map((d) => [String(d.id), d.properties])));
+  for (const t of noOrigin) {
+    t.wc = wcMatches.get(t.id) ?? null;
+    if (t.wc) { t.inbound = "Yes"; t.inboundBy = "whatconverts"; t.attribution = classifyWcLead(t.wc.lead); }
+    else { t.inbound = t.inboundField === "Yes" ? "Yes" : "No"; t.inboundBy = "field"; }
   }
 
   // Credit each inbound lead deal to a channel with its pipeline's brand rules.

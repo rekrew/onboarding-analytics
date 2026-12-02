@@ -24,7 +24,9 @@ export default function TrialAttribution() {
 
   const trials = (data?.trials ?? []).filter((t) => brand === "all" || t.brand === brand);
   const attributed = trials.filter((t) => t.attribution);
-  const inboundNoLead = trials.filter((t) => t.inboundField === "Yes" && !t.lead);
+  const fromWc = attributed.filter((t) => t.attribution!.via === "whatconverts").length;
+  // Inbound only because the rep said so (no deal or WhatConverts lead), so there's nothing to credit.
+  const inboundByField = trials.filter((t) => t.inbound === "Yes" && t.inboundBy === "field");
 
   const add = (r: Tally, t: Trial) => {
     r.n++;
@@ -78,7 +80,7 @@ export default function TrialAttribution() {
     <Page>
       <PageHeader
         title="Trial Attribution"
-        intro={<>Each trial credited to the marketing channel of the inbound lead deal it came from (Inbound Leads for Answering Legal, RS Inbound for Ring Savvy), using each dashboard&apos;s own attribution rules.</>}
+        intro={<>Each trial credited to the marketing channel of the inbound lead deal it came from (Inbound Leads for Answering Legal, RS Inbound for Ring Savvy), using each dashboard&apos;s own attribution rules, or, when it has no origin deal, of the WhatConverts call or web form that made it inbound.</>}
       >
         <RefreshButton onClick={refresh} loading={loading} />
         <DateRangePicker value={range} onChange={setRange} />
@@ -93,10 +95,10 @@ export default function TrialAttribution() {
       {data && (
         <Body loading={loading}>
           <KpiRow>
-            <Kpi label="Attributed trials" value={attributed.length.toLocaleString()} sub="Trials with an inbound lead deal" />
+            <Kpi label="Attributed trials" value={attributed.length.toLocaleString()} sub={`${(attributed.length - fromWc).toLocaleString()} from an inbound lead deal, ${fromWc.toLocaleString()} from WhatConverts`} />
             <Kpi label="Paid" value={total.paid.toLocaleString()} sub={`${pct(total.paid, total.n)} have a Date Paid`} accent="#047857" />
             <Kpi label="Paid channels" value={pct(attributed.filter((t) => ["Paid Search", "Bing Ads", "Paid Social", "Paid AI"].includes(t.attribution!.bucket)).length, attributed.length)} sub="Google, Bing, Meta and AI ads" />
-            <Kpi label="Field says inbound, no lead deal" value={inboundNoLead.length.toLocaleString()} sub={`"Is this an Inbound Account?" = Yes, but no inbound deal linked; counted as not inbound`} accent={inboundNoLead.length ? "#B45309" : undefined} />
+            <Kpi label="Inbound by rep's field only" value={inboundByField.length.toLocaleString()} sub={`"Is this an Inbound Account?" = Yes with no deal or WhatConverts lead; counted as inbound, no channel to credit`} accent={inboundByField.length ? "#B45309" : undefined} />
           </KpiRow>
 
           <Card>
@@ -162,6 +164,7 @@ export default function TrialAttribution() {
               <li><b>Answering Legal only:</b> Bing Ads if any field names Bing and there&apos;s no Google click id; then Paid AI if an AI assistant is the UTM source with a paid medium.</li>
               <li><b>Paid channels count on first OR last touch:</b> Google Ads (gclid or a paid-search signal), then Meta Ads (fbclid or a paid-social signal).</li>
               <li>Otherwise the <b>last touch</b>: Inbound Form / Meeting if nothing upstream was recorded, then Offline, Organic Search, Email, Direct, Referral, or HubSpot&apos;s own source.</li>
+              <li><b>No origin deal, but a WhatConverts phone call or web form</b> made the trial inbound: credited from that lead&apos;s source / medium. A paid medium is Bing Ads, Paid AI, Google Ads or Meta Ads by source (for both brands); otherwise an AI assistant, then organic, social, email, referral, offline or direct. The campaign (or referring source) is the detail.</li>
             </ol>
             <Note>
               Copied from the Answering Legal and Ring Savvy dashboards&apos; Monthly Reporting rules. Two checks there need the live ad accounts and are skipped here:

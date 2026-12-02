@@ -106,7 +106,7 @@ export default function OnboardingTrials() {
         <Body loading={loading}>
           <KpiRow>
             <Kpi label="Trials" value={k.total.toLocaleString()} sub={`${range.startDate} → ${range.endDate}`} />
-            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · latest deal before the trial is inbound`} />
+            <Kpi label="Inbound accounts" value={k.inbound.toLocaleString()} sub={`${pct(k.inbound, k.total)} · inbound deal, WhatConverts lead, or rep's field (see Linking Rules)`} />
             <Kpi label="In trial now" value={k.active.toLocaleString()} sub={`${pct(k.active, k.total)} · In Trial + Extended`} />
             <Kpi label="Paid" value={k.paid.toLocaleString()} sub={`${pct(k.paid, k.total)} currently in Paid`} />
             <Kpi label="Origin deal found" value={k.origin.toLocaleString()} sub={`${pct(k.origin, k.total)} · see Linking Rules`} />
@@ -235,7 +235,7 @@ export default function OnboardingTrials() {
                       <td className="py-2 px-2" style={{ minWidth: 150 }}>
                         {t.attribution ? (
                           <>
-                            <div style={{ fontWeight: 600 }}>{t.attribution.channel}</div>
+                            <div style={{ fontWeight: 600 }}>{t.attribution.channel}{t.attribution.via === "whatconverts" && <span style={{ color: "#94a3b8", fontWeight: 500, fontSize: 11 }} title={t.wc ? `WhatConverts ${t.wc.lead.type} ${t.wc.lead.id}` : undefined}> · WhatConverts</span>}</div>
                             {t.attribution.detail && <div style={{ color: "#94a3b8", fontSize: 11, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={t.attribution.detail}>{t.attribution.detail}</div>}
                           </>
                         ) : <span style={{ color: "#cbd5e1" }}>{t.origin?.kind === "outbound" ? "Outbound" : "—"}</span>}

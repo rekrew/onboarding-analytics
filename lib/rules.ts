@@ -22,7 +22,15 @@
  *      (Trial.inbound). An older inbound deal doesn't count when a sales pipe
  *      deal was created after it. The marketing channel comes from that
  *      inbound origin deal (Trial.lead).
+ *   6. No origin deal, but WhatConverts has a phone call or web form from one
+ *      of the trial's account-form phones or its email, in the 395 days up to
+ *      the trial: inbound account (Trial.wc).
+ *   7. No origin deal and no such WhatConverts lead: nothing disputes the
+ *      sales rep, so "Is this an Inbound Account?" stands as they set it
+ *      (blank counts as No).
  */
+
+import type { WcIndexedLead, WcLead } from "./whatconverts";
 
 export type BrandCode = "AL" | "RS";
 export type OriginKind = "inbound" | "outbound";
@@ -89,6 +97,34 @@ export function originCandidates(linked: Candidate[]): Candidate[] {
 /** Shown instead of "None" when a trial has no origin deal: "Streak" for trials imported from Streak. */
 export function noOriginLabel(t: { streakImport?: boolean }, none = "None"): string {
   return t.streakImport ? "Streak" : none;
+}
+
+/** WhatConverts lead types that make a trial with no origin deal inbound. */
+export const WC_INBOUND_TYPE = /^(phone call|web form)$/i;
+/** How far before the trial a WhatConverts lead still counts. */
+export const WC_LOOKBACK_DAYS = 395;
+
+/** A WhatConverts lead that makes a trial inbound, and the phone or email it matched on. */
+export interface WcMatch { lead: WcLead; on: string }
+
+/**
+ * The earliest WhatConverts phone call or web form from the trial's phones or
+ * email in the 395 days up to the trial (rule 6); null when there is none.
+ */
+export function wcInboundLead(
+  trialCreatedAt: string, phones: string[], email: string,
+  byPhone: Map<string, WcIndexedLead[]>, byEmail: Map<string, WcIndexedLead[]>,
+): WcMatch | null {
+  const t = new Date(trialCreatedAt).getTime();
+  const ok = (l: WcIndexedLead) => WC_INBOUND_TYPE.test(l.type.trim()) && l.ms <= t && l.ms >= t - WC_LOOKBACK_DAYS * 86_400_000;
+  const hits: { l: WcIndexedLead; on: string }[] = [];
+  for (const ph of phones) for (const l of byPhone.get(ph) ?? []) if (ok(l)) hits.push({ l, on: ph });
+  const e = email.trim().toLowerCase();
+  if (e.includes("@")) for (const l of byEmail.get(e) ?? []) if (ok(l)) hits.push({ l, on: e });
+  const first = hits.sort((a, b) => a.l.ms - b.l.ms)[0];
+  if (!first) return null;
+  const { id, type, at, source, medium, campaign, profile } = first.l;
+  return { lead: { id, type, at, source, medium, campaign, profile }, on: first.on };
 }
 
 /** Created before the trial and closest to it, among the qualifying deals in the four origin pipelines. */
