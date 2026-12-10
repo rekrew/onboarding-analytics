@@ -76,7 +76,31 @@ export interface Trial {
   attribution: Attribution | null;
   /** No origin deal, but a WhatConverts phone call / web form from the trial's phones or email (rule 6). */
   wc: WcMatch | null;
+  /** Which fields mark the trial "Returning Customer": How Did You Hear About Us?, Data Source. Empty when neither does. */
+  returningBy: string[];
+  /** Account history before this trial, from the deals of the trial, its contact and its company. */
+  earlier: EarlierAccount;
 }
+
+/**
+ * Signs the trial's customer had an account before: onboarding deals (Onboarding 2,
+ * AIRI Onboarding), Current Customers or Account Deactivation deals created more
+ * than EARLIER_GAP_DAYS before the trial (so the trial's own paperwork doesn't count).
+ */
+export interface EarlierAccount {
+  onboarding: number;
+  /** One of those onboarding deals is in the Paid stage. */
+  paid: boolean;
+  /** A Current Customers or Account Deactivation deal. */
+  customerRecord: boolean;
+  /** The most recent earlier onboarding deal. */
+  latest: { id: string; stage: string; createdAt: string } | null;
+}
+
+/** Pipelines whose deals show the customer had an account. */
+const CUSTOMER_PIPELINES = new Set(["700842296" /* Current Customers */, "655286562" /* Account Deactivation */]);
+const EARLIER_GAP_DAYS = 7;
+const RETURNING = "Returning Customer";
 
 export interface TrialsResponse {
   portal: PortalInfo;
@@ -90,6 +114,7 @@ const TRIAL_PROPS = [
   "dealname", "createdate", "dealstage", "al_rs", "is_this_an_inbound_account_",
   "sales_rep", "trial_starts", "trial_ends", "date_paid",
   "hs_object_source_label", "hs_object_source_detail_1",
+  "how_did_you_hear_about_us_", "data_source",
   FORM_EMAIL, ...Object.keys(FORM_PHONES),
 ];
 
@@ -290,9 +315,19 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       ...(assoc.get(String(d.id)) ?? []).map((id): [string, LinkVia] => [id, "deal"]),
       ...indirect.get(String(d.id))!.entries(),
     ];
+    const earlier: EarlierAccount = { onboarding: 0, paid: false, customerRecord: false, latest: null };
+    const cutoff = new Date(p.createdate).getTime() - EARLIER_GAP_DAYS * 86_400_000;
     for (const [lid, via] of ties) {
       const l = linkedDeals.get(lid);
       if (!l || !l.pipeline) continue;
+      if (l.createdate && new Date(l.createdate).getTime() < cutoff) {
+        if (ONBOARDING_PIPELINES.has(l.pipeline)) {
+          const stage = pipelines.get(l.pipeline)?.stages.get(l.dealstage ?? "") ?? l.dealstage ?? "";
+          earlier.onboarding++;
+          if (stage === "Paid") earlier.paid = true;
+          if (!earlier.latest || l.createdate > earlier.latest.createdAt) earlier.latest = { id: lid, stage, createdAt: l.createdate };
+        } else if (CUSTOMER_PIPELINES.has(l.pipeline)) earlier.customerRecord = true;
+      }
       // Contact / company deals only matter as origin candidates.
       if (via !== "deal" && !(l.pipeline in ORIGIN_PIPELINES)) continue;
       const pl = pipelines.get(l.pipeline);
@@ -326,6 +361,11 @@ async function loadTrials(startMs: number, endMs: number, dateBy: DateBy): Promi
       streakImport: p.hs_object_source_label === "IMPORT" && /streak/i.test(p.hs_object_source_detail_1 ?? ""),
       attribution: null,
       wc: null,
+      returningBy: [
+        ...(p.how_did_you_hear_about_us_ === RETURNING ? ["How Did You Hear"] : []),
+        ...(p.data_source === RETURNING ? ["Data Source"] : []),
+      ],
+      earlier,
     };
   });
   for (const t of trials) {

@@ -7,6 +7,7 @@ import SalesTimeline from "@/components/SalesTimeline";
 import LinkingRules from "@/components/LinkingRules";
 import ClosedVsOpened from "@/components/ClosedVsOpened";
 import SalesActivity from "@/components/SalesActivity";
+import ReturningCustomers from "@/components/ReturningCustomers";
 import UserMenu from "@/components/UserMenu";
 import type { Tab } from "@/lib/tabs";
 import { TabIconContext } from "@/components/TabIcon";
@@ -104,6 +105,7 @@ export default function Dashboard({ tabs, email, isAdmin }: Props) {
             {tab === "salesmen"          && <SalesmenPerformance />}
             {tab === "sales-timeline"    && <SalesTimeline />}
             {tab === "closed-vs-opened"  && <ClosedVsOpened />}
+            {tab === "returning-customers" && <ReturningCustomers />}
             {tab === "sales-activity"    && <SalesActivity />}
             {tab === "linking-rules"     && <LinkingRules />}
           </div>
