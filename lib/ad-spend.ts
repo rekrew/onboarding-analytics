@@ -40,7 +40,8 @@ export interface PlatformSpend {
 export type BrandSpend = Partial<Record<Platform, PlatformSpend>>;
 export interface AdSpendResponse { startDate: string; endDate: string; brands: Record<SpendBrand, BrandSpend> }
 
-const env = (k: string) => process.env[k] || "";
+// Values pasted into a host's settings often keep the .env file's quotes or a trailing newline.
+const env = (k: string) => (process.env[k] || "").trim().replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
 const fail = (error: string): PlatformSpend => ({ campaigns: [], error });
 
 function sorted(m: Map<string, number>): CampaignSpend[] {
